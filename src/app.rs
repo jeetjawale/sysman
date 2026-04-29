@@ -2,8 +2,7 @@ use crate::animation::AnimationManager;
 use crate::cli::{ProcessSort, ServiceState};
 use crate::collectors::{
     self, ConnectionRow, DiskIoCounters, DiskIoRow, ProcessNetRow, ProcessRow,
-    ServiceFailureDetails, SmartHealthRow, Snapshot,
-    provider::{CommandProvider, RealProvider},
+    ServiceFailureDetails, SmartHealthRow, Snapshot, provider::{CommandProvider, RealProvider},
 };
 use crate::theme::{Theme, default_theme, parse_color};
 use crate::ui;
@@ -287,6 +286,7 @@ pub(crate) struct App {
     disk_scan_receiver: Option<Receiver<DiskScanEvent>>,
     pub(crate) config: crate::config::Config,
     pub(crate) refresh_interval: Duration,
+    pub scheduler_rx: Option<tokio::sync::mpsc::UnboundedReceiver<crate::collectors::CollectorOutput>>,
     pub provider: Arc<dyn CommandProvider>,
 }
 
@@ -305,6 +305,16 @@ impl App {
             theme.border_active = color;
             theme.active_tab = color;
         }
+
+        let provider = Arc::new(RealProvider);
+        let provider_for_scheduler = Arc::clone(&provider);
+        let (scheduler, rx) = crate::collectors::Scheduler::new(provider_for_scheduler);
+
+        // In the future, we will add collectors here
+
+        tokio::spawn(async move {
+            scheduler.start().await;
+        });
 
         Self {
             active_tab: Tab::Overview,
@@ -397,7 +407,8 @@ impl App {
             config,
             refresh_interval,
             theme,
-            provider: Arc::new(RealProvider),
+            scheduler_rx: Some(rx),
+            provider,
         }
     }
 

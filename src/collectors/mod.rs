@@ -5,6 +5,7 @@ pub mod netstat;
 pub mod plugin;
 pub mod procs;
 pub mod provider;
+pub mod scheduler;
 pub mod storage;
 pub mod systemd;
 
@@ -16,6 +17,7 @@ pub use plugin::{
 };
 pub use procs::ProcessRow;
 pub use provider::{CommandProvider, RealProvider};
+pub use scheduler::Scheduler;
 pub use storage::{DiskIoCounters, DiskIoRow, DiskRow, SmartHealthRow};
 pub use systemd::{ServiceFailureDetails, ServiceRow, ServiceStateCounts, ServiceSummary};
 
