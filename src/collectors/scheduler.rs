@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use tokio::sync::mpsc;
-use crate::collectors::{Collector, CollectorOutput, Snapshot, provider::CommandProvider};
+use crate::collectors::{Collector, CollectorOutput, provider::CommandProvider};
 
 pub struct Scheduler {
     collectors: Vec<Box<dyn Collector>>,
