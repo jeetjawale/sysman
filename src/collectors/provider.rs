@@ -60,8 +60,7 @@ impl CommandProvider for RealProvider {
 #[derive(Debug, Clone)]
 pub enum MockBehavior {
     Success(CommandOutput),
-    MissingBinary,
-    ExitFailure { exit_code: i32, stderr: String },
+    ExitFailure { stderr: String },
     Timeout,
 }
 
@@ -74,23 +73,35 @@ pub struct MockProvider {
 impl CommandProvider for MockProvider {
     fn run(&self, command: &str, args: &[&str]) -> Result<CommandOutput> {
         let key = format!("{} {}", command, args.join(" "));
-        let behavior = self.responses.get(&key).cloned().ok_or_else(|| {
-            anyhow!(
-                "Mock response not found for: {} {}",
-                command,
-                args.join(" ")
-            )
-        })?;
-
-        match behavior {
-            MockBehavior::Success(output) => Ok(output),
-            MockBehavior::MissingBinary => Err(anyhow!("Binary missing: {}", command)),
-            MockBehavior::ExitFailure { exit_code: _, stderr } => Ok(CommandOutput {
-                stdout: "".to_string(),
-                stderr,
+        match self.responses.get(&key) {
+            Some(MockBehavior::Success(out)) => Ok(out.clone()),
+            Some(MockBehavior::ExitFailure { stderr }) => Ok(CommandOutput {
+                stdout: String::new(),
+                stderr: stderr.clone(),
                 success: false,
             }),
-            MockBehavior::Timeout => Err(anyhow!("Command timed out: {}", command)),
+            Some(MockBehavior::Timeout) => Err(anyhow::anyhow!("Command timed out")),
+            None => Err(anyhow::anyhow!("Mock response not found for: {key}")),
         }
+    }
+}
+
+
+#[cfg(test)]
+mod resilience_tests {
+    use super::*;
+
+    #[test]
+    fn test_mock_provider_fault_injection() {
+        let mut responses = std::collections::HashMap::new();
+        responses.insert(
+            "ls -l".to_string(),
+            MockBehavior::ExitFailure { stderr: "permission denied".into() }
+        );
+        
+        let provider = MockProvider { responses };
+        let result = provider.run("ls", &["-l"]).unwrap();
+        assert!(!result.success);
+        assert_eq!(result.stderr, "permission denied");
     }
 }
