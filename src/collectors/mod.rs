@@ -127,13 +127,7 @@ pub fn collect_snapshot(
         previous.map(|p| p.gpu_runtime.clone()).unwrap_or_default()
     };
 
-    let should_collect_containers =
-        filter.slow_lane || filter.active_tab == crate::app::Tab::Containers;
-    let containers = if should_collect_containers {
-        containers::collect_containers(provider)
-    } else {
-        previous.map(|p| p.containers.clone()).unwrap_or_default()
-    };
+    let containers = previous.map(|p| p.containers.clone()).unwrap_or_default();
 
     let load = System::load_average();
 
