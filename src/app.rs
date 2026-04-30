@@ -54,6 +54,7 @@ async fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Resul
 
     loop {
         app.poll_background_jobs();
+        app.poll_scheduler();
         terminal.draw(|frame| app.draw(frame))?;
 
         if event::poll(TICK_RATE)?
