@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use tokio::sync::mpsc;
-use crate::collectors::{Collector, CollectorOutput, provider::CommandProvider};
+use crate::collectors::{Collector, CollectorOutput, RefreshStrategy, provider::CommandProvider};
 
 pub struct Scheduler {
     collectors: Vec<Box<dyn Collector>>,
@@ -31,9 +31,18 @@ impl Scheduler {
             let provider = Arc::clone(&self.provider);
             
             tokio::spawn(async move {
-                // Simplified loop for Phase 0
-                if let Ok(output) = collector.collect(provider.as_ref(), None).await {
-                    let _ = tx.send(output);
+                let meta = collector.metadata();
+                let interval = match meta.strategy {
+                    RefreshStrategy::Fixed(d) => d,
+                    RefreshStrategy::OnDemand => return,
+                };
+
+                let mut timer = tokio::time::interval(interval);
+                loop {
+                    timer.tick().await;
+                    if let Ok(output) = collector.collect(provider.as_ref(), None).await {
+                        let _ = tx.send(output);
+                    }
                 }
             });
         }
