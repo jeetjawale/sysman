@@ -1,6 +1,7 @@
 use crate::cli::ServiceState;
 use crate::collectors::CommandProvider;
 use anyhow::{Result, anyhow, bail};
+use async_trait::async_trait;
 
 /// A single systemd service row for display.
 #[derive(Debug, Clone)]
@@ -290,4 +291,36 @@ fn count_services_by_state(provider: &dyn CommandProvider, state: &str) -> Resul
         ],
     )?;
     Ok(count_nonempty_lines(&output))
+}
+
+pub struct SystemdPayload {
+    pub rows: Vec<ServiceRow>,
+    pub counts: Option<ServiceStateCounts>,
+}
+
+pub struct SystemdCollector;
+
+#[async_trait]
+impl crate::collectors::Collector for SystemdCollector {
+    fn metadata(&self) -> crate::collectors::CollectorMeta {
+        crate::collectors::CollectorMeta {
+            id: "systemd",
+            name: "Systemd",
+            strategy: crate::collectors::RefreshStrategy::Fixed(std::time::Duration::from_secs(2)),
+            priority: 20,
+        }
+    }
+
+    async fn collect(&self, provider: &dyn crate::collectors::CommandProvider, _previous: Option<&crate::collectors::Snapshot>) 
+        -> Result<crate::collectors::CollectorOutput, crate::collectors::CollectorError> 
+    {
+        // For Phase 2, we just collect standard set
+        let rows = collect_services(provider, crate::cli::ServiceState::Running, 50).unwrap_or_default();
+        let counts = count_service_states(provider).ok();
+        
+        Ok(crate::collectors::CollectorOutput {
+            collector_id: "systemd",
+            payload: Box::new(SystemdPayload { rows, counts }),
+        })
+    }
 }
