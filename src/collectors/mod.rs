@@ -86,27 +86,13 @@ pub fn collect_snapshot(
 
     let processes = procs::collect_processes(sys, process_limit, ProcessSort::Cpu);
 
-    let should_collect_services =
-        filter.medium_lane || filter.active_tab == crate::app::Tab::Services;
-    let services = if should_collect_services {
-        systemd::collect_services(provider, service_state, 50).unwrap_or_default()
-    } else {
-        previous.map(|p| p.services.clone()).unwrap_or_default()
-    };
-
-    let service_summary = if should_collect_services && cfg!(target_os = "linux") {
-        systemd::count_systemd_services(provider)
-            .ok()
-            .map(|(running, failed)| ServiceSummary { running, failed })
-    } else if cfg!(target_os = "linux") {
+    let services = previous.map(|p| p.services.clone()).unwrap_or_default();
+    let service_summary = if cfg!(target_os = "linux") {
         previous.and_then(|p| p.service_summary)
     } else {
         None
     };
-
-    let service_state_counts = if should_collect_services && cfg!(target_os = "linux") {
-        systemd::count_service_states(provider).ok()
-    } else if cfg!(target_os = "linux") {
+    let service_state_counts = if cfg!(target_os = "linux") {
         previous.and_then(|p| p.service_state_counts)
     } else {
         None

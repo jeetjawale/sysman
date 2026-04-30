@@ -309,9 +309,10 @@ impl App {
 
         let provider = Arc::new(RealProvider);
         let provider_for_scheduler = Arc::clone(&provider);
-        let (scheduler, rx) = crate::collectors::Scheduler::new(provider_for_scheduler);
+        let (mut scheduler, rx) = crate::collectors::Scheduler::new(provider_for_scheduler);
 
         scheduler.add_collector(Box::new(crate::collectors::containers::ContainersCollector));
+        scheduler.add_collector(Box::new(crate::collectors::systemd::SystemdCollector));
 
         tokio::spawn(async move {
             scheduler.start().await;
@@ -424,6 +425,17 @@ impl App {
                         {
                             if let Some(ref mut snapshot) = self.snapshot {
                                 snapshot.containers = rows.clone();
+                            }
+                        }
+                    }
+                    "systemd" => {
+                        if let Some(payload) = output
+                            .payload
+                            .downcast_ref::<crate::collectors::systemd::SystemdPayload>()
+                        {
+                            if let Some(ref mut snapshot) = self.snapshot {
+                                snapshot.services = payload.rows.clone();
+                                snapshot.service_state_counts = payload.counts;
                             }
                         }
                     }
