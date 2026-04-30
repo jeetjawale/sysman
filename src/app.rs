@@ -310,7 +310,7 @@ impl App {
         let provider_for_scheduler = Arc::clone(&provider);
         let (scheduler, rx) = crate::collectors::Scheduler::new(provider_for_scheduler);
 
-        // In the future, we will add collectors here
+        scheduler.add_collector(Box::new(crate::collectors::containers::ContainersCollector));
 
         tokio::spawn(async move {
             scheduler.start().await;
@@ -409,6 +409,26 @@ impl App {
             theme,
             scheduler_rx: Some(rx),
             provider,
+        }
+    }
+
+    pub(crate) fn poll_scheduler(&mut self) {
+        if let Some(ref mut rx) = self.scheduler_rx {
+            while let Ok(output) = rx.try_recv() {
+                match output.collector_id {
+                    "containers" => {
+                        if let Some(rows) = output
+                            .payload
+                            .downcast_ref::<Vec<crate::collectors::containers::ContainerRow>>()
+                        {
+                            if let Some(ref mut snapshot) = self.snapshot {
+                                snapshot.containers = rows.clone();
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
         }
     }
 
