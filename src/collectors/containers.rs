@@ -1,5 +1,6 @@
 use crate::collectors::CommandProvider;
 use anyhow::Result;
+use async_trait::async_trait;
 
 #[derive(Clone, Debug, Default)]
 pub struct ContainerRow {
@@ -12,6 +13,32 @@ pub struct ContainerRow {
     pub net_io: String,
     pub block_io: String,
     pub pids: u32,
+}
+
+pub struct ContainersCollector;
+
+#[async_trait]
+impl crate::collectors::Collector for ContainersCollector {
+    fn metadata(&self) -> crate::collectors::CollectorMeta {
+        crate::collectors::CollectorMeta {
+            id: "containers",
+            name: "Containers",
+            strategy: crate::collectors::RefreshStrategy::Fixed(std::time::Duration::from_secs(5)),
+            priority: 10,
+        }
+    }
+
+    async fn collect(
+        &self,
+        provider: &dyn crate::collectors::CommandProvider,
+        _previous: Option<&crate::collectors::Snapshot>,
+    ) -> Result<crate::collectors::CollectorOutput, crate::collectors::CollectorError> {
+        let rows = collect_containers(provider);
+        Ok(crate::collectors::CollectorOutput {
+            collector_id: "containers",
+            payload: Box::new(rows),
+        })
+    }
 }
 
 pub fn collect_containers(provider: &dyn CommandProvider) -> Vec<ContainerRow> {
