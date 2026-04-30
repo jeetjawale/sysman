@@ -1,5 +1,6 @@
 use anyhow::Result;
 
-fn main() -> Result<()> {
-    sysman::run()
+#[tokio::main]
+async fn main() -> Result<()> {
+    sysman::run().await
 }
