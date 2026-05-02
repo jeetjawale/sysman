@@ -1,5 +1,5 @@
-# Phase 3: Settings UI Implementation
+# Phase 3: Settings UI Tasks
 
-- [ ] **Task 1: Persistent & Runtime Configuration**
+- [x] **Task 1: Persistent & Runtime Configuration**
 - [ ] **Task 2: Scheduler Control Channel**
 - [ ] **Task 3: Settings Modal UI**
