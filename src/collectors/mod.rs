@@ -17,7 +17,7 @@ pub use plugin::{
 };
 pub use procs::ProcessRow;
 pub use provider::{CommandProvider, RealProvider};
-pub use scheduler::Scheduler;
+pub use scheduler::{ConfigCommand, Scheduler};
 pub use storage::{DiskIoCounters, DiskIoRow, DiskRow, SmartHealthRow};
 pub use systemd::{ServiceFailureDetails, ServiceRow, ServiceStateCounts, ServiceSummary};
 
