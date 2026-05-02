@@ -10,7 +10,7 @@ pub struct Config {
     pub thresholds: ThresholdConfig,
     #[serde(default)]
     pub theme: ThemeConfig,
-    #[serde(default = "default_enabled_plugins")]
+    #[serde(default)]
     pub enabled_plugins: Vec<String>,
 }
 
