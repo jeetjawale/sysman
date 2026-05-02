@@ -2,22 +2,36 @@ use std::sync::Arc;
 use tokio::sync::mpsc;
 use crate::collectors::{Collector, CollectorOutput, RefreshStrategy, provider::CommandProvider};
 
+pub enum ConfigCommand {
+    ReloadPlugins(Vec<String>),
+}
+
 pub struct Scheduler {
     collectors: Vec<Box<dyn Collector>>,
     provider: Arc<dyn CommandProvider>,
     output_tx: mpsc::UnboundedSender<CollectorOutput>,
+    command_rx: mpsc::UnboundedReceiver<ConfigCommand>,
 }
 
 impl Scheduler {
-    pub fn new(provider: Arc<dyn CommandProvider>) -> (Self, mpsc::UnboundedReceiver<CollectorOutput>) {
+    pub fn new(
+        provider: Arc<dyn CommandProvider>,
+    ) -> (
+        Self,
+        mpsc::UnboundedReceiver<CollectorOutput>,
+        mpsc::UnboundedSender<ConfigCommand>,
+    ) {
         let (tx, rx) = mpsc::unbounded_channel();
+        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         (
             Self {
                 collectors: Vec::new(),
                 provider,
                 output_tx: tx,
+                command_rx: cmd_rx,
             },
             rx,
+            cmd_tx,
         )
     }
 
@@ -25,11 +39,11 @@ impl Scheduler {
         self.collectors.push(collector);
     }
 
-    pub async fn start(self) {
+    pub async fn start(mut self) {
         for collector in self.collectors {
             let tx = self.output_tx.clone();
             let provider = Arc::clone(&self.provider);
-            
+
             tokio::spawn(async move {
                 let meta = collector.metadata();
                 let interval = match meta.strategy {
@@ -45,6 +59,16 @@ impl Scheduler {
                     }
                 }
             });
+        }
+
+        while let Some(cmd) = self.command_rx.recv().await {
+            match cmd {
+                ConfigCommand::ReloadPlugins(plugins) => {
+                    // For now, just log the requested plugins.
+                    // Full implementation of dynamic stop/start would require tracking handle joins.
+                    eprintln!("Scheduler: reloading plugins: {:?}", plugins);
+                }
+            }
         }
     }
 }
