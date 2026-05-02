@@ -10,10 +10,16 @@ pub struct Config {
     pub thresholds: ThresholdConfig,
     #[serde(default)]
     pub theme: ThemeConfig,
+    #[serde(default = "default_enabled_plugins")]
+    pub enabled_plugins: Vec<String>,
 }
 
 fn default_refresh_rate() -> u64 {
     1000
+}
+
+fn default_enabled_plugins() -> Vec<String> {
+    vec!["containers".to_string(), "systemd".to_string()]
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -54,25 +60,35 @@ pub struct ThemeConfig {
 impl Config {
     pub fn load() -> Self {
         let path = config_path();
-        if let Ok(content) = fs::read_to_string(&path)
-            && let Ok(config) = toml::from_str(&content)
+        let mut config = if let Ok(content) = fs::read_to_string(&path)
+            && let Ok(c) = toml::from_str::<Config>(&content)
         {
-            return config;
-        }
-
-        let default_config = Config {
-            refresh_rate_ms: 1000,
-            thresholds: ThresholdConfig::default(),
-            theme: ThemeConfig::default(),
+            c
+        } else {
+            Config {
+                refresh_rate_ms: 1000,
+                thresholds: ThresholdConfig::default(),
+                theme: ThemeConfig::default(),
+                enabled_plugins: default_enabled_plugins(),
+            }
         };
 
-        // Try to save default if it doesn't exist
-        let _ = fs::create_dir_all(path.parent().unwrap());
-        if let Ok(content) = toml::to_string_pretty(&default_config) {
-            let _ = fs::write(&path, content);
+        if config.enabled_plugins.is_empty() {
+            config.enabled_plugins = default_enabled_plugins();
         }
 
-        default_config
+        // Try to save default if it doesn't exist or was updated
+        let _ = fs::create_dir_all(path.parent().unwrap());
+        let _ = config.save();
+
+        config
+    }
+
+    pub fn save(&self) -> Result<(), std::io::Error> {
+        let path = config_path();
+        let content = toml::to_string_pretty(self)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+        fs::write(path, content)
     }
 }
 
