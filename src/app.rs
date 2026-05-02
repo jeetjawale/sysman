@@ -288,6 +288,7 @@ pub(crate) struct App {
     pub(crate) config: crate::config::Config,
     pub(crate) refresh_interval: Duration,
     pub scheduler_rx: Option<tokio::sync::mpsc::UnboundedReceiver<crate::collectors::CollectorOutput>>,
+    pub scheduler_tx: tokio::sync::mpsc::UnboundedSender<crate::collectors::ConfigCommand>,
     pub provider: Arc<dyn CommandProvider>,
 }
 
@@ -309,7 +310,7 @@ impl App {
 
         let provider = Arc::new(RealProvider);
         let provider_for_scheduler = Arc::clone(&provider);
-        let (mut scheduler, rx) = crate::collectors::Scheduler::new(provider_for_scheduler);
+        let (mut scheduler, rx, tx) = crate::collectors::Scheduler::new(provider_for_scheduler);
 
         scheduler.add_collector(Box::new(crate::collectors::containers::ContainersCollector));
         scheduler.add_collector(Box::new(crate::collectors::systemd::SystemdCollector));
@@ -410,6 +411,7 @@ impl App {
             refresh_interval,
             theme,
             scheduler_rx: Some(rx),
+            scheduler_tx: tx,
             provider,
         }
     }
