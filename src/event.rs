@@ -226,55 +226,51 @@ impl App {
                 false
             }
             KeyCode::Char('1') => {
-                self.active_tab = Tab::Overview;
+                self.set_tab(Tab::Overview);
                 false
             }
             KeyCode::Char('2') => {
-                self.active_tab = Tab::Cpu;
+                self.set_tab(Tab::Cpu);
                 false
             }
             KeyCode::Char('3') => {
-                self.active_tab = Tab::Memory;
+                self.set_tab(Tab::Memory);
                 false
             }
             KeyCode::Char('4') => {
-                self.active_tab = Tab::Processes;
-                self.refresh_selected_process_details();
+                self.set_tab(Tab::Processes);
                 false
             }
             KeyCode::Char('5') => {
-                self.active_tab = Tab::Network;
+                self.set_tab(Tab::Network);
                 false
             }
             KeyCode::Char('6') => {
-                self.active_tab = Tab::Disk;
+                self.set_tab(Tab::Disk);
                 false
             }
             KeyCode::Char('7') => {
-                self.active_tab = Tab::Gpu;
+                self.set_tab(Tab::Gpu);
                 false
             }
             KeyCode::Char('8') => {
-                self.active_tab = Tab::Services;
-                self.refresh_selected_service_logs();
-                self.refresh_selected_service_failure_details();
+                self.set_tab(Tab::Services);
                 false
             }
             KeyCode::Char('C') => {
-                self.active_tab = Tab::Containers;
+                self.set_tab(Tab::Containers);
                 false
             }
             KeyCode::Char('9') => {
-                self.active_tab = Tab::Logs;
-                self.refresh_logs_view();
+                self.set_tab(Tab::Logs);
                 false
             }
             KeyCode::Char('0') => {
-                self.active_tab = Tab::Hardware;
+                self.set_tab(Tab::Hardware);
                 false
             }
             KeyCode::Char('?') => {
-                self.active_tab = Tab::Help;
+                self.set_tab(Tab::Help);
                 false
             }
 
