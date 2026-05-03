@@ -193,6 +193,12 @@ enum DiskScanEvent {
 // App state
 // ---------------------------------------------------------------------------
 
+#[derive(Clone)]
+pub(crate) struct SettingsState {
+    pub working_config: crate::config::Config,
+    pub selected_index: usize,
+}
+
 pub(crate) struct App {
     pub active_tab: Tab,
     pub snapshot: Option<Snapshot>,
@@ -269,6 +275,8 @@ pub(crate) struct App {
     pub is_loading: bool,
     pub anim_manager: AnimationManager,
     pub tab_transition: Option<(Tab, u32)>, // (from_tab, start_frame)
+    pub settings_open: bool,
+    pub(crate) settings_state: Option<SettingsState>,
     sys: sysinfo::System,
     // Cache for BarChart labels to avoid Box::leak
     pub process_chart_labels: Vec<String>,
@@ -288,7 +296,7 @@ pub(crate) struct App {
     pub(crate) config: crate::config::Config,
     pub(crate) refresh_interval: Duration,
     pub scheduler_rx: Option<tokio::sync::mpsc::UnboundedReceiver<crate::collectors::CollectorOutput>>,
-    pub scheduler_tx: tokio::sync::mpsc::UnboundedSender<crate::collectors::ConfigCommand>,
+    pub scheduler_tx: Option<tokio::sync::mpsc::UnboundedSender<crate::collectors::scheduler::ConfigCommand>>,
     pub provider: Arc<dyn CommandProvider>,
 }
 
@@ -407,11 +415,13 @@ impl App {
             container_logs: Vec::new(),
             container_logs_error: None,
             container_logs_id: None,
+            settings_open: false,
+            settings_state: None,
             config,
             refresh_interval,
             theme,
             scheduler_rx: Some(rx),
-            scheduler_tx: tx,
+            scheduler_tx: Some(tx),
             provider,
         }
     }
@@ -1870,6 +1880,26 @@ impl App {
         }
     }
 
+    pub(crate) fn apply_settings(&mut self) {
+        let Some(state) = self.settings_state.take() else {
+            return;
+        };
+
+        if let Err(e) = state.working_config.save() {
+            self.status_line = format!("Failed to save config: {}", e);
+        } else {
+            self.config = state.working_config;
+            self.refresh_interval = Duration::from_millis(self.config.refresh_rate_ms);
+            if let Some(tx) = &self.scheduler_tx {
+                let _ = tx.send(crate::collectors::scheduler::ConfigCommand::ReloadPlugins(
+                    self.config.enabled_plugins.clone(),
+                ));
+            }
+            self.status_line = "Settings applied successfully".into();
+        }
+        self.settings_open = false;
+    }
+
     pub(crate) fn act_on_selected_service(&mut self, action: &str) {
         let Some(snapshot) = self.snapshot.as_ref() else {
             self.status_line = "No snapshot loaded".into();
@@ -1941,6 +1971,10 @@ impl App {
         }
 
         ui::footer::draw(frame, footer_area, self);
+
+        if self.settings_open {
+            ui::settings::draw(frame, area, self);
+        }
     }
 
     fn tabs_widget(&self) -> Tabs<'static> {

@@ -105,6 +105,106 @@ impl App {
             return false;
         }
 
+        if self.settings_open {
+            if let Some(ref mut state) = self.settings_state {
+                match key.code {
+                    KeyCode::Esc => {
+                        self.settings_open = false;
+                        self.settings_state = None;
+                    }
+                    KeyCode::Enter => {
+                        self.apply_settings();
+                    }
+                    KeyCode::Up | KeyCode::Char('k') => {
+                        state.selected_index = state.selected_index.saturating_sub(1);
+                    }
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        if state.selected_index < 5 {
+                            state.selected_index += 1;
+                        }
+                    }
+                    KeyCode::Char(' ') => {
+                        match state.selected_index {
+                            0 => {
+                                state.working_config.refresh_rate_ms =
+                                    match state.working_config.refresh_rate_ms {
+                                        500 => 1000,
+                                        1000 => 2000,
+                                        2000 => 5000,
+                                        _ => 500,
+                                    };
+                            }
+                            1 => {
+                                state.working_config.thresholds.cpu_high =
+                                    match state.working_config.thresholds.cpu_high as u32 {
+                                        50 => 60.0,
+                                        60 => 70.0,
+                                        70 => 80.0,
+                                        80 => 85.0,
+                                        85 => 90.0,
+                                        90 => 95.0,
+                                        _ => 50.0,
+                                    };
+                            }
+                            2 => {
+                                state.working_config.thresholds.mem_high =
+                                    match state.working_config.thresholds.mem_high as u32 {
+                                        50 => 60.0,
+                                        60 => 70.0,
+                                        70 => 80.0,
+                                        80 => 85.0,
+                                        85 => 90.0,
+                                        90 => 95.0,
+                                        _ => 50.0,
+                                    };
+                            }
+                            3 => {
+                                state.working_config.thresholds.disk_high =
+                                    match state.working_config.thresholds.disk_high as u32 {
+                                        50 => 60.0,
+                                        60 => 70.0,
+                                        70 => 80.0,
+                                        80 => 85.0,
+                                        85 => 90.0,
+                                        90 => 95.0,
+                                        _ => 50.0,
+                                    };
+                            }
+                            4 => {
+                                let id = "containers".to_string();
+                                if let Some(pos) = state
+                                    .working_config
+                                    .enabled_plugins
+                                    .iter()
+                                    .position(|p| p == &id)
+                                {
+                                    state.working_config.enabled_plugins.remove(pos);
+                                } else {
+                                    state.working_config.enabled_plugins.push(id);
+                                }
+                            }
+                            5 => {
+                                let id = "systemd".to_string();
+                                if let Some(pos) = state
+                                    .working_config
+                                    .enabled_plugins
+                                    .iter()
+                                    .position(|p| p == &id)
+                                {
+                                    state.working_config.enabled_plugins.remove(pos);
+                                } else {
+                                    state.working_config.enabled_plugins.push(id);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            return false;
+        }
+
         let quit = match key.code {
             KeyCode::Char('q') => true,
 
@@ -214,13 +314,19 @@ impl App {
                 false
             }
 
-            // Sort
+            // Sort or Settings
             KeyCode::Char('s') => {
                 if self.active_tab == Tab::Processes {
                     self.cycle_process_sort();
                     self.refresh();
                 } else if self.active_tab == Tab::Services {
                     self.cycle_service_state_filter();
+                } else {
+                    self.settings_open = true;
+                    self.settings_state = Some(crate::app::SettingsState {
+                        working_config: self.config.clone(),
+                        selected_index: 0,
+                    });
                 }
                 false
             }
