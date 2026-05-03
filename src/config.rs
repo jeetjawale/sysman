@@ -10,7 +10,7 @@ pub struct Config {
     pub thresholds: ThresholdConfig,
     #[serde(default)]
     pub theme: ThemeConfig,
-    #[serde(default)]
+    #[serde(default = "default_enabled_plugins")]
     pub enabled_plugins: Vec<String>,
 }
 
@@ -19,7 +19,7 @@ fn default_refresh_rate() -> u64 {
 }
 
 fn default_enabled_plugins() -> Vec<String> {
-    vec!["containers".to_string(), "systemd".to_string()]
+    vec!["containers".into(), "systemd".into()]
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -60,28 +60,26 @@ pub struct ThemeConfig {
 impl Config {
     pub fn load() -> Self {
         let path = config_path();
-        let mut config = if let Ok(content) = fs::read_to_string(&path)
-            && let Ok(c) = toml::from_str::<Config>(&content)
+        if let Ok(content) = fs::read_to_string(&path)
+            && let Ok(config) = toml::from_str(&content)
         {
-            c
-        } else {
-            Config {
-                refresh_rate_ms: 1000,
-                thresholds: ThresholdConfig::default(),
-                theme: ThemeConfig::default(),
-                enabled_plugins: default_enabled_plugins(),
-            }
-        };
-
-        if config.enabled_plugins.is_empty() {
-            config.enabled_plugins = default_enabled_plugins();
+            return config;
         }
 
-        // Try to save default if it doesn't exist or was updated
-        let _ = fs::create_dir_all(path.parent().unwrap());
-        let _ = config.save();
+        let default_config = Config {
+            refresh_rate_ms: 1000,
+            thresholds: ThresholdConfig::default(),
+            theme: ThemeConfig::default(),
+            enabled_plugins: default_enabled_plugins(),
+        };
 
-        config
+        // Try to save default if it doesn't exist
+        let _ = fs::create_dir_all(path.parent().unwrap());
+        if let Ok(content) = toml::to_string_pretty(&default_config) {
+            let _ = fs::write(&path, content);
+        }
+
+        default_config
     }
 
     pub fn save(&self) -> Result<(), std::io::Error> {
