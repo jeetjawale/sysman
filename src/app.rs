@@ -850,9 +850,34 @@ impl App {
         self.refresh_selected_process_details();
     }
 
-    pub(crate) fn next_tab(&mut self) {
+    pub(crate) fn set_tab(&mut self, tab: Tab) {
         let from = self.active_tab;
-        self.active_tab = match self.active_tab {
+        if from == tab {
+            return;
+        }
+        self.active_tab = tab;
+        self.tab_transition = Some((from, self.animation_frame));
+        self.anim_manager.start("tab_slide", 0.0, 1.0, 200);
+
+        match tab {
+            Tab::Services => {
+                self.refresh_selected_service_logs();
+                self.refresh_selected_service_failure_details();
+            }
+            Tab::Processes => {
+                self.refresh_selected_process_details();
+            }
+            Tab::Logs => {
+                self.refresh_logs_view();
+            }
+            _ => {}
+        }
+
+        self.notify_scheduler_visibility();
+    }
+
+    pub(crate) fn next_tab(&mut self) {
+        let next = match self.active_tab {
             Tab::Overview => Tab::Cpu,
             Tab::Cpu => Tab::Memory,
             Tab::Memory => Tab::Processes,
@@ -866,23 +891,11 @@ impl App {
             Tab::Hardware => Tab::Help,
             Tab::Help => Tab::Overview,
         };
-        self.tab_transition = Some((from, self.animation_frame));
-        self.anim_manager.start("tab_slide", 0.0, 1.0, 200);
-        if self.active_tab == Tab::Services {
-            self.refresh_selected_service_logs();
-            self.refresh_selected_service_failure_details();
-        }
-        if self.active_tab == Tab::Processes {
-            self.refresh_selected_process_details();
-        }
-        if self.active_tab == Tab::Logs {
-            self.refresh_logs_view();
-        }
+        self.set_tab(next);
     }
 
     pub(crate) fn previous_tab(&mut self) {
-        let from = self.active_tab;
-        self.active_tab = match self.active_tab {
+        let prev = match self.active_tab {
             Tab::Overview => Tab::Help,
             Tab::Cpu => Tab::Overview,
             Tab::Memory => Tab::Cpu,
@@ -896,18 +909,7 @@ impl App {
             Tab::Hardware => Tab::Logs,
             Tab::Help => Tab::Hardware,
         };
-        self.tab_transition = Some((from, self.animation_frame));
-        self.anim_manager.start("tab_slide", 0.0, 1.0, 200);
-        if self.active_tab == Tab::Services {
-            self.refresh_selected_service_logs();
-            self.refresh_selected_service_failure_details();
-        }
-        if self.active_tab == Tab::Processes {
-            self.refresh_selected_process_details();
-        }
-        if self.active_tab == Tab::Logs {
-            self.refresh_logs_view();
-        }
+        self.set_tab(prev);
     }
 
     pub(crate) fn scroll_down(&mut self) {
@@ -1898,6 +1900,28 @@ impl App {
             self.status_line = "Settings applied successfully".into();
         }
         self.settings_open = false;
+    }
+
+    fn notify_scheduler_visibility(&self) {
+        if let Some(tx) = &self.scheduler_tx {
+            let label = match self.active_tab {
+                Tab::Overview => "Overview",
+                Tab::Cpu => "CPU",
+                Tab::Memory => "Memory",
+                Tab::Processes => "Processes",
+                Tab::Containers => "Containers",
+                Tab::Network => "Network",
+                Tab::Disk => "Disk",
+                Tab::Gpu => "GPU",
+                Tab::Services => "Services",
+                Tab::Logs => "Logs",
+                Tab::Hardware => "Hardware",
+                Tab::Help => "Help",
+            };
+            let _ = tx.send(crate::collectors::scheduler::ConfigCommand::UpdateVisibility(
+                label.to_string(),
+            ));
+        }
     }
 
     pub(crate) fn act_on_selected_service(&mut self, action: &str) {
