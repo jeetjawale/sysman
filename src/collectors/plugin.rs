@@ -54,6 +54,12 @@ pub trait Collector: Send + Sync {
 
     /// Provides a hint to the UI on how to best render this collector's data.
     fn view_hint(&self) -> Option<ViewHint> { None }
+
+    /// Returns true if the collector should be in high-frequency polling mode based on the current tab.
+    fn is_visible(&self, active_tab: &str) -> bool {
+        // Default: visible if we are on the Overview tab or if the tab matches the collector's ID.
+        active_tab == "Overview" || active_tab.to_lowercase() == self.metadata().id.to_lowercase()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
