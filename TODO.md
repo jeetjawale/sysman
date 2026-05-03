@@ -1,5 +1,5 @@
-# Phase 3: Settings UI Tasks
+# Phase 4: Adaptive Polling Tasks
 
-- [x] **Task 1: Persistent & Runtime Configuration**
-- [x] **Task 2: Scheduler Control Channel**
-- [ ] **Task 3: Settings Modal UI**
+- [x] **Task 1: Visibility Signals & Trait Update**
+- [ ] **Task 2: Adaptive Scheduler Loop**
+- [ ] **Task 3: UI Integration**

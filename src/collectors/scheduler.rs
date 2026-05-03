@@ -1,9 +1,10 @@
 use std::sync::Arc;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use crate::collectors::{Collector, CollectorOutput, RefreshStrategy, provider::CommandProvider};
 
 pub enum ConfigCommand {
     ReloadPlugins(Vec<String>),
+    UpdateVisibility(String),
 }
 
 pub struct Scheduler {
@@ -11,6 +12,7 @@ pub struct Scheduler {
     provider: Arc<dyn CommandProvider>,
     output_tx: mpsc::UnboundedSender<CollectorOutput>,
     command_rx: mpsc::UnboundedReceiver<ConfigCommand>,
+    visibility_tx: watch::Sender<String>,
 }
 
 impl Scheduler {
@@ -23,12 +25,14 @@ impl Scheduler {
     ) {
         let (tx, rx) = mpsc::unbounded_channel();
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+        let (v_tx, _) = watch::channel("Overview".to_string());
         (
             Self {
                 collectors: Vec::new(),
                 provider,
                 output_tx: tx,
                 command_rx: cmd_rx,
+                visibility_tx: v_tx,
             },
             rx,
             cmd_tx,
@@ -40,22 +44,42 @@ impl Scheduler {
     }
 
     pub async fn start(mut self) {
+        let visibility_rx = self.visibility_tx.subscribe();
+
         for collector in self.collectors.drain(..) {
             let tx = self.output_tx.clone();
             let provider = Arc::clone(&self.provider);
+            let mut visibility_rx = visibility_rx.clone();
 
             tokio::spawn(async move {
                 let meta = collector.metadata();
-                let interval = match meta.strategy {
+                let normal_interval = match meta.strategy {
                     RefreshStrategy::Fixed(d) => d,
                     RefreshStrategy::OnDemand => return,
                 };
 
-                let mut timer = tokio::time::interval(interval);
                 loop {
+                    let active_tab = visibility_rx.borrow().clone();
+                    let is_visible = collector.is_visible(&active_tab);
+                    let interval = if is_visible {
+                        normal_interval
+                    } else {
+                        tokio::time::Duration::from_secs(30)
+                    };
+
+                    let mut timer = tokio::time::interval(interval);
+                    // First tick is immediate, so we skip it if we're just resetting the interval
                     timer.tick().await;
-                    if let Ok(output) = collector.collect(provider.as_ref(), None).await {
-                        let _ = tx.send(output);
+
+                    tokio::select! {
+                        _ = timer.tick() => {
+                            if let Ok(output) = collector.collect(provider.as_ref(), None).await {
+                                let _ = tx.send(output);
+                            }
+                        }
+                        _ = visibility_rx.changed() => {
+                            // Restart loop with new interval
+                        }
                     }
                 }
             });
@@ -67,6 +91,9 @@ impl Scheduler {
                     // For now, keep it simple as requested for Phase 3.
                     // Real logic would stop existing collectors and start new ones.
                     eprintln!("Scheduler: reloading plugins: {:?}", plugins);
+                }
+                ConfigCommand::UpdateVisibility(tab) => {
+                    let _ = self.visibility_tx.send(tab);
                 }
             }
         }
