@@ -14,7 +14,13 @@ pub struct Scheduler {
 }
 
 impl Scheduler {
-    pub fn new(provider: Arc<dyn CommandProvider>) -> (Self, mpsc::UnboundedReceiver<CollectorOutput>, mpsc::UnboundedSender<ConfigCommand>) {
+    pub fn new(
+        provider: Arc<dyn CommandProvider>,
+    ) -> (
+        Self,
+        mpsc::UnboundedReceiver<CollectorOutput>,
+        mpsc::UnboundedSender<ConfigCommand>,
+    ) {
         let (tx, rx) = mpsc::unbounded_channel();
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         (
@@ -34,31 +40,10 @@ impl Scheduler {
     }
 
     pub async fn start(mut self) {
-        self.spawn_collectors();
-
-        let mut timer = tokio::time::interval(std::time::Duration::from_secs(60));
-        loop {
-            tokio::select! {
-                _ = timer.tick() => {
-                    // Periodic tick for scheduler maintenance if needed
-                }
-                Some(cmd) = self.command_rx.recv() => {
-                    match cmd {
-                        ConfigCommand::ReloadPlugins(_plugins) => {
-                            // For now, keep it simple as requested for Phase 3.
-                            // Real logic would stop existing collectors and start new ones.
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    fn spawn_collectors(&mut self) {
         for collector in self.collectors.drain(..) {
             let tx = self.output_tx.clone();
             let provider = Arc::clone(&self.provider);
-            
+
             tokio::spawn(async move {
                 let meta = collector.metadata();
                 let interval = match meta.strategy {
@@ -74,6 +59,16 @@ impl Scheduler {
                     }
                 }
             });
+        }
+
+        while let Some(cmd) = self.command_rx.recv().await {
+            match cmd {
+                ConfigCommand::ReloadPlugins(plugins) => {
+                    // For now, keep it simple as requested for Phase 3.
+                    // Real logic would stop existing collectors and start new ones.
+                    eprintln!("Scheduler: reloading plugins: {:?}", plugins);
+                }
+            }
         }
     }
 }
