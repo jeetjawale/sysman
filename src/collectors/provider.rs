@@ -86,7 +86,6 @@ impl CommandProvider for MockProvider {
     }
 }
 
-
 #[cfg(test)]
 mod resilience_tests {
     use super::*;
@@ -96,9 +95,11 @@ mod resilience_tests {
         let mut responses = std::collections::HashMap::new();
         responses.insert(
             "ls -l".to_string(),
-            MockBehavior::ExitFailure { stderr: "permission denied".into() }
+            MockBehavior::ExitFailure {
+                stderr: "permission denied".into(),
+            },
         );
-        
+
         let provider = MockProvider { responses };
         let result = provider.run("ls", &["-l"]).unwrap();
         assert!(!result.success);

@@ -1,6 +1,6 @@
+use crate::collectors::{Collector, CollectorOutput, RefreshStrategy, provider::CommandProvider};
 use std::sync::Arc;
 use tokio::sync::{mpsc, watch};
-use crate::collectors::{Collector, CollectorOutput, RefreshStrategy, provider::CommandProvider};
 
 pub enum ConfigCommand {
     ReloadPlugins(Vec<String>),
