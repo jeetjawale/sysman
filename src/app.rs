@@ -437,21 +437,19 @@ impl App {
                         if let Some(rows) = output
                             .payload
                             .downcast_ref::<Vec<crate::collectors::containers::ContainerRow>>()
+                            && let Some(ref mut snapshot) = self.snapshot
                         {
-                            if let Some(ref mut snapshot) = self.snapshot {
-                                snapshot.containers = rows.clone();
-                            }
+                            snapshot.containers = rows.clone();
                         }
                     }
                     "systemd" => {
                         if let Some(payload) = output
                             .payload
-                            .downcast_ref::<crate::collectors::systemd::SystemdPayload>(
-                        ) {
-                            if let Some(ref mut snapshot) = self.snapshot {
-                                snapshot.services = payload.rows.clone();
-                                snapshot.service_state_counts = payload.counts;
-                            }
+                            .downcast_ref::<crate::collectors::systemd::SystemdPayload>()
+                            && let Some(ref mut snapshot) = self.snapshot
+                        {
+                            snapshot.services = payload.rows.clone();
+                            snapshot.service_state_counts = payload.counts;
                         }
                     }
                     _ => {}

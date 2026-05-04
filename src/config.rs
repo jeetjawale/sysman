@@ -84,8 +84,7 @@ impl Config {
 
     pub fn save(&self) -> Result<(), std::io::Error> {
         let path = config_path();
-        let content = toml::to_string_pretty(self)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+        let content = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
         fs::write(path, content)
     }
 }
