@@ -118,10 +118,8 @@ impl App {
                     KeyCode::Up | KeyCode::Char('k') => {
                         state.selected_index = state.selected_index.saturating_sub(1);
                     }
-                    KeyCode::Down | KeyCode::Char('j') => {
-                        if state.selected_index < 5 {
-                            state.selected_index += 1;
-                        }
+                    KeyCode::Down | KeyCode::Char('j') if state.selected_index < 5 => {
+                        state.selected_index += 1;
                     }
                     KeyCode::Char(' ') => match state.selected_index {
                         0 => {
