@@ -13,11 +13,11 @@ pub mod systemd;
 pub use host::{CpuRuntimeInfo, GpuRuntimeInfo, HardwareInfo, MemoryRuntimeInfo};
 pub use netstat::{ConnectionRow, ProcessNetRow};
 pub use plugin::{
-    Collector, CollectorError, CollectorMeta, CollectorOutput, RefreshStrategy, ViewHint,
+    Collector, CollectorError, CollectorMeta, CollectorOutput, RefreshStrategy,
 };
 pub use procs::ProcessRow;
 pub use provider::{CommandProvider, RealProvider};
-pub use scheduler::{ConfigCommand, Scheduler};
+pub use scheduler::Scheduler;
 pub use storage::{DiskIoCounters, DiskIoRow, DiskRow, SmartHealthRow};
 pub use systemd::{ServiceFailureDetails, ServiceRow, ServiceStateCounts, ServiceSummary};
 
@@ -66,7 +66,7 @@ pub struct Snapshot {
 pub fn collect_snapshot(
     sys: &mut System,
     provider: &dyn CommandProvider,
-    service_state: ServiceState,
+    _service_state: ServiceState,
     process_limit: usize,
     filter: CollectionFilter,
     previous: Option<&Snapshot>,

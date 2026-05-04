@@ -8,6 +8,7 @@ use crate::collectors::Snapshot;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefreshStrategy {
     Fixed(Duration),
+    #[allow(dead_code)]
     OnDemand,
 }
 
@@ -24,6 +25,7 @@ pub struct CollectorOutput {
     pub payload: Box<dyn Any + Send + Sync>,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, thiserror::Error)]
 pub enum CollectorError {
     #[error("Dependency missing: {0}")]
@@ -43,9 +45,12 @@ pub trait Collector: Send + Sync {
     fn metadata(&self) -> CollectorMeta;
     
     /// Optional initialization logic called when the collector is first registered.
+    #[allow(dead_code)]
+    #[allow(unused_variables)]
     async fn initialize(&mut self) -> Result<(), CollectorError> { Ok(()) }
 
     /// Optional cleanup logic called before the collector is dropped.
+    #[allow(dead_code)]
     async fn teardown(&mut self) {}
 
     /// Main collection logic. Invoked based on the defined `RefreshStrategy`.
@@ -53,6 +58,7 @@ pub trait Collector: Send + Sync {
         -> Result<CollectorOutput, CollectorError>;
 
     /// Provides a hint to the UI on how to best render this collector's data.
+    #[allow(dead_code)]
     fn view_hint(&self) -> Option<ViewHint> { None }
 
     /// Returns true if the collector should be in high-frequency polling mode based on the current tab.
@@ -62,6 +68,7 @@ pub trait Collector: Send + Sync {
     }
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViewHint {
     Gauge,
