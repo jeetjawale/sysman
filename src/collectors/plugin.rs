@@ -1,9 +1,9 @@
-use std::any::Any;
-use std::time::Duration;
+use crate::collectors::Snapshot;
+use crate::collectors::provider::CommandProvider;
 use anyhow::Result;
 use async_trait::async_trait;
-use crate::collectors::provider::CommandProvider;
-use crate::collectors::Snapshot;
+use std::any::Any;
+use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefreshStrategy {
@@ -43,23 +43,30 @@ pub enum CollectorError {
 pub trait Collector: Send + Sync {
     /// Returns the static metadata for this collector.
     fn metadata(&self) -> CollectorMeta;
-    
+
     /// Optional initialization logic called when the collector is first registered.
     #[allow(dead_code)]
     #[allow(unused_variables)]
-    async fn initialize(&mut self) -> Result<(), CollectorError> { Ok(()) }
+    async fn initialize(&mut self) -> Result<(), CollectorError> {
+        Ok(())
+    }
 
     /// Optional cleanup logic called before the collector is dropped.
     #[allow(dead_code)]
     async fn teardown(&mut self) {}
 
     /// Main collection logic. Invoked based on the defined `RefreshStrategy`.
-    async fn collect(&self, provider: &dyn CommandProvider, previous: Option<&Snapshot>) 
-        -> Result<CollectorOutput, CollectorError>;
+    async fn collect(
+        &self,
+        provider: &dyn CommandProvider,
+        previous: Option<&Snapshot>,
+    ) -> Result<CollectorOutput, CollectorError>;
 
     /// Provides a hint to the UI on how to best render this collector's data.
     #[allow(dead_code)]
-    fn view_hint(&self) -> Option<ViewHint> { None }
+    fn view_hint(&self) -> Option<ViewHint> {
+        None
+    }
 
     /// Returns true if the collector should be in high-frequency polling mode based on the current tab.
     fn is_visible(&self, active_tab: &str) -> bool {

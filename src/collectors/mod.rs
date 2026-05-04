@@ -12,9 +12,7 @@ pub mod systemd;
 // Re-export core types
 pub use host::{CpuRuntimeInfo, GpuRuntimeInfo, HardwareInfo, MemoryRuntimeInfo};
 pub use netstat::{ConnectionRow, ProcessNetRow};
-pub use plugin::{
-    Collector, CollectorError, CollectorMeta, CollectorOutput, RefreshStrategy,
-};
+pub use plugin::{Collector, CollectorError, CollectorMeta, CollectorOutput, RefreshStrategy};
 pub use procs::ProcessRow;
 pub use provider::{CommandProvider, RealProvider};
 pub use scheduler::Scheduler;

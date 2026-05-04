@@ -94,7 +94,11 @@ pub fn draw(frame: &mut Frame, _area: Rect, app: &mut App) {
         Span::raw(" Cycle/Toggle"),
     ]))
     .alignment(Alignment::Center)
-    .block(Block::default().borders(Borders::TOP).border_style(Style::default().fg(app.theme.text_secondary)));
+    .block(
+        Block::default()
+            .borders(Borders::TOP)
+            .border_style(Style::default().fg(app.theme.text_secondary)),
+    );
 
     frame.render_widget(footer, chunks[1]);
 }

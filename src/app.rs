@@ -2,7 +2,8 @@ use crate::animation::AnimationManager;
 use crate::cli::{ProcessSort, ServiceState};
 use crate::collectors::{
     self, ConnectionRow, DiskIoCounters, DiskIoRow, ProcessNetRow, ProcessRow,
-    ServiceFailureDetails, SmartHealthRow, Snapshot, provider::{CommandProvider, RealProvider},
+    ServiceFailureDetails, SmartHealthRow, Snapshot,
+    provider::{CommandProvider, RealProvider},
 };
 use crate::theme::{Theme, default_theme, parse_color};
 use crate::ui;
@@ -295,8 +296,10 @@ pub(crate) struct App {
     disk_scan_receiver: Option<Receiver<DiskScanEvent>>,
     pub(crate) config: crate::config::Config,
     pub(crate) refresh_interval: Duration,
-    pub scheduler_rx: Option<tokio::sync::mpsc::UnboundedReceiver<crate::collectors::CollectorOutput>>,
-    pub scheduler_tx: Option<tokio::sync::mpsc::UnboundedSender<crate::collectors::scheduler::ConfigCommand>>,
+    pub scheduler_rx:
+        Option<tokio::sync::mpsc::UnboundedReceiver<crate::collectors::CollectorOutput>>,
+    pub scheduler_tx:
+        Option<tokio::sync::mpsc::UnboundedSender<crate::collectors::scheduler::ConfigCommand>>,
     pub provider: Arc<dyn CommandProvider>,
 }
 
@@ -443,8 +446,8 @@ impl App {
                     "systemd" => {
                         if let Some(payload) = output
                             .payload
-                            .downcast_ref::<crate::collectors::systemd::SystemdPayload>()
-                        {
+                            .downcast_ref::<crate::collectors::systemd::SystemdPayload>(
+                        ) {
                             if let Some(ref mut snapshot) = self.snapshot {
                                 snapshot.services = payload.rows.clone();
                                 snapshot.service_state_counts = payload.counts;
@@ -1918,9 +1921,9 @@ impl App {
                 Tab::Hardware => "Hardware",
                 Tab::Help => "Help",
             };
-            let _ = tx.send(crate::collectors::scheduler::ConfigCommand::UpdateVisibility(
-                label.to_string(),
-            ));
+            let _ = tx.send(
+                crate::collectors::scheduler::ConfigCommand::UpdateVisibility(label.to_string()),
+            );
         }
     }
 

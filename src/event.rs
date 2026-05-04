@@ -123,82 +123,80 @@ impl App {
                             state.selected_index += 1;
                         }
                     }
-                    KeyCode::Char(' ') => {
-                        match state.selected_index {
-                            0 => {
-                                state.working_config.refresh_rate_ms =
-                                    match state.working_config.refresh_rate_ms {
-                                        500 => 1000,
-                                        1000 => 2000,
-                                        2000 => 5000,
-                                        _ => 500,
-                                    };
-                            }
-                            1 => {
-                                state.working_config.thresholds.cpu_high =
-                                    match state.working_config.thresholds.cpu_high as u32 {
-                                        50 => 60.0,
-                                        60 => 70.0,
-                                        70 => 80.0,
-                                        80 => 85.0,
-                                        85 => 90.0,
-                                        90 => 95.0,
-                                        _ => 50.0,
-                                    };
-                            }
-                            2 => {
-                                state.working_config.thresholds.mem_high =
-                                    match state.working_config.thresholds.mem_high as u32 {
-                                        50 => 60.0,
-                                        60 => 70.0,
-                                        70 => 80.0,
-                                        80 => 85.0,
-                                        85 => 90.0,
-                                        90 => 95.0,
-                                        _ => 50.0,
-                                    };
-                            }
-                            3 => {
-                                state.working_config.thresholds.disk_high =
-                                    match state.working_config.thresholds.disk_high as u32 {
-                                        50 => 60.0,
-                                        60 => 70.0,
-                                        70 => 80.0,
-                                        80 => 85.0,
-                                        85 => 90.0,
-                                        90 => 95.0,
-                                        _ => 50.0,
-                                    };
-                            }
-                            4 => {
-                                let id = "containers".to_string();
-                                if let Some(pos) = state
-                                    .working_config
-                                    .enabled_plugins
-                                    .iter()
-                                    .position(|p| p == &id)
-                                {
-                                    state.working_config.enabled_plugins.remove(pos);
-                                } else {
-                                    state.working_config.enabled_plugins.push(id);
-                                }
-                            }
-                            5 => {
-                                let id = "systemd".to_string();
-                                if let Some(pos) = state
-                                    .working_config
-                                    .enabled_plugins
-                                    .iter()
-                                    .position(|p| p == &id)
-                                {
-                                    state.working_config.enabled_plugins.remove(pos);
-                                } else {
-                                    state.working_config.enabled_plugins.push(id);
-                                }
-                            }
-                            _ => {}
+                    KeyCode::Char(' ') => match state.selected_index {
+                        0 => {
+                            state.working_config.refresh_rate_ms =
+                                match state.working_config.refresh_rate_ms {
+                                    500 => 1000,
+                                    1000 => 2000,
+                                    2000 => 5000,
+                                    _ => 500,
+                                };
                         }
-                    }
+                        1 => {
+                            state.working_config.thresholds.cpu_high =
+                                match state.working_config.thresholds.cpu_high as u32 {
+                                    50 => 60.0,
+                                    60 => 70.0,
+                                    70 => 80.0,
+                                    80 => 85.0,
+                                    85 => 90.0,
+                                    90 => 95.0,
+                                    _ => 50.0,
+                                };
+                        }
+                        2 => {
+                            state.working_config.thresholds.mem_high =
+                                match state.working_config.thresholds.mem_high as u32 {
+                                    50 => 60.0,
+                                    60 => 70.0,
+                                    70 => 80.0,
+                                    80 => 85.0,
+                                    85 => 90.0,
+                                    90 => 95.0,
+                                    _ => 50.0,
+                                };
+                        }
+                        3 => {
+                            state.working_config.thresholds.disk_high =
+                                match state.working_config.thresholds.disk_high as u32 {
+                                    50 => 60.0,
+                                    60 => 70.0,
+                                    70 => 80.0,
+                                    80 => 85.0,
+                                    85 => 90.0,
+                                    90 => 95.0,
+                                    _ => 50.0,
+                                };
+                        }
+                        4 => {
+                            let id = "containers".to_string();
+                            if let Some(pos) = state
+                                .working_config
+                                .enabled_plugins
+                                .iter()
+                                .position(|p| p == &id)
+                            {
+                                state.working_config.enabled_plugins.remove(pos);
+                            } else {
+                                state.working_config.enabled_plugins.push(id);
+                            }
+                        }
+                        5 => {
+                            let id = "systemd".to_string();
+                            if let Some(pos) = state
+                                .working_config
+                                .enabled_plugins
+                                .iter()
+                                .position(|p| p == &id)
+                            {
+                                state.working_config.enabled_plugins.remove(pos);
+                            } else {
+                                state.working_config.enabled_plugins.push(id);
+                            }
+                        }
+                        _ => {}
+                    },
                     _ => {}
                 }
             }
