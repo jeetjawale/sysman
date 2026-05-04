@@ -76,35 +76,6 @@ pub fn collect_services(
     Ok(services)
 }
 
-/// Count running and failed systemd services.
-pub fn count_systemd_services(provider: &dyn CommandProvider) -> Result<(usize, usize)> {
-    let running = run_systemctl(
-        provider,
-        &[
-            "list-units",
-            "--type=service",
-            "--state=running",
-            "--no-legend",
-            "--no-pager",
-        ],
-    )?;
-    let failed = run_systemctl(
-        provider,
-        &[
-            "list-units",
-            "--type=service",
-            "--state=failed",
-            "--no-legend",
-            "--no-pager",
-        ],
-    )?;
-
-    Ok((
-        count_nonempty_lines(&running),
-        count_nonempty_lines(&failed),
-    ))
-}
-
 pub fn count_service_states(provider: &dyn CommandProvider) -> Result<ServiceStateCounts> {
     Ok(ServiceStateCounts {
         running: count_services_by_state(provider, "running")?,
