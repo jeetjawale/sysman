@@ -445,8 +445,8 @@ impl App {
                     "systemd" => {
                         if let Some(payload) = output
                             .payload
-                            .downcast_ref::<crate::collectors::systemd::SystemdPayload>()
-                            && let Some(ref mut snapshot) = self.snapshot
+                            .downcast_ref::<crate::collectors::systemd::SystemdPayload>(
+                        ) && let Some(ref mut snapshot) = self.snapshot
                         {
                             snapshot.services = payload.rows.clone();
                             snapshot.service_state_counts = payload.counts;
