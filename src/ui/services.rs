@@ -10,10 +10,25 @@ use ratatui::{
 };
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
+    let draw_area = if let Some(err) = app.collector_errors.get("systemd") {
+        let error_chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(3), Constraint::Min(0)])
+            .split(area);
+
+        frame.render_widget(
+            widgets::error_block(&app.theme, "Systemd Error", err),
+            error_chunks[0],
+        );
+        error_chunks[1]
+    } else {
+        area
+    };
+
     let sections = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(68), Constraint::Percentage(32)])
-        .split(area);
+        .split(draw_area);
 
     // -- Service table ------------------------------------------------------
     let mut service_state = TableState::default();
