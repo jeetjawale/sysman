@@ -307,10 +307,34 @@ pub fn process_sort_label(sort: crate::cli::ProcessSort) -> &'static str {
     }
 }
 
-/// A reusable error block for displaying diagnostic messages
-pub fn error_block<'a>(theme: &Theme, title: &'a str, message: &'a str) -> Paragraph<'a> {
-    Paragraph::new(message)
+/// A reusable error block for displaying diagnostic messages with suggestions
+pub fn error_block<'a>(
+    theme: &Theme,
+    title: &'a str,
+    diagnostic: crate::collectors::DiagnosticInfo,
+) -> Paragraph<'a> {
+    let content = vec![
+        Line::from(Span::styled(
+            diagnostic.headline,
+            Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::BOLD),
+        )),
+        Line::from(""),
+        Line::from(Span::styled(
+            "Technical Details:",
+            Style::default()
+                .fg(theme.text_muted)
+                .add_modifier(Modifier::DIM),
+        )),
+        Line::from(Span::styled(
+            diagnostic.details,
+            Style::default().fg(Color::Red),
+        )),
+    ];
+
+    Paragraph::new(content)
         .block(block(theme, title).border_style(Style::default().fg(Color::Red)))
-        .style(Style::default().fg(Color::Red))
         .alignment(Alignment::Center)
+        .wrap(ratatui::widgets::Wrap { trim: true })
 }
