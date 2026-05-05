@@ -33,20 +33,20 @@ impl crate::collectors::Collector for ContainersCollector {
         provider: &dyn crate::collectors::CommandProvider,
         _previous: Option<&crate::collectors::Snapshot>,
     ) -> Result<crate::collectors::CollectorOutput, crate::collectors::CollectorError> {
-        let rows = collect_containers(provider);
+        let (rows, error) = match collect_docker(provider) {
+            Ok(rows) => (rows, None),
+            Err(e) => match collect_podman(provider) {
+                Ok(rows) => (rows, None),
+                Err(pe) => (Vec::new(), Some(format!("Docker: {}\nPodman: {}", e, pe))),
+            },
+        };
+
         Ok(crate::collectors::CollectorOutput {
             collector_id: "containers",
             payload: Box::new(rows),
+            error,
         })
     }
-}
-
-pub fn collect_containers(provider: &dyn CommandProvider) -> Vec<ContainerRow> {
-    // Try Docker first, then Podman
-    if let Ok(rows) = collect_docker(provider) {
-        return rows;
-    }
-    collect_podman(provider).unwrap_or_default()
 }
 
 fn collect_docker(provider: &dyn CommandProvider) -> Result<Vec<ContainerRow>> {
