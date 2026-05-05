@@ -287,14 +287,24 @@ impl crate::collectors::Collector for SystemdCollector {
         provider: &dyn crate::collectors::CommandProvider,
         _previous: Option<&crate::collectors::Snapshot>,
     ) -> Result<crate::collectors::CollectorOutput, crate::collectors::CollectorError> {
-        // For Phase 2, we just collect standard set
-        let rows =
-            collect_services(provider, crate::cli::ServiceState::Running, 50).unwrap_or_default();
-        let counts = count_service_states(provider).ok();
+        let rows_res = collect_services(provider, crate::cli::ServiceState::Running, 50);
+        let counts_res = count_service_states(provider);
+
+        let error = if let Err(ref e) = rows_res {
+            Some(e.to_string())
+        } else if let Err(ref e) = counts_res {
+            Some(e.to_string())
+        } else {
+            None
+        };
 
         Ok(crate::collectors::CollectorOutput {
             collector_id: "systemd",
-            payload: Box::new(SystemdPayload { rows, counts }),
+            payload: Box::new(SystemdPayload {
+                rows: rows_res.unwrap_or_default(),
+                counts: counts_res.ok(),
+            }),
+            error,
         })
     }
 }
