@@ -95,7 +95,10 @@ pub fn interpret_error(collector_id: &str, raw_error: &str) -> DiagnosticInfo {
 
     let headline = if raw_lower.contains("permission denied") {
         "⚠ Permission Denied. Try running with sudo.".to_string()
-    } else if (raw_lower.contains("command not found") || raw_lower.contains("no such file or directory")) && (raw_lower.contains("docker") || raw_lower.contains("podman")) {
+    } else if (raw_lower.contains("command not found")
+        || raw_lower.contains("no such file or directory"))
+        && (raw_lower.contains("docker") || raw_lower.contains("podman"))
+    {
         "⚠ Docker/Podman Not Found. Please install a container engine.".to_string()
     } else if raw_lower.contains("failed to connect to bus") {
         "⚠ Systemd Unavailable. Inaccessible D-Bus or non-systemd host.".to_string()
