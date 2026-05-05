@@ -23,6 +23,7 @@ pub struct CollectorMeta {
 pub struct CollectorOutput {
     pub collector_id: &'static str,
     pub payload: Box<dyn Any + Send + Sync>,
+    pub error: Option<String>,
 }
 
 #[allow(dead_code)]

@@ -296,6 +296,7 @@ pub(crate) struct App {
     disk_scan_receiver: Option<Receiver<DiskScanEvent>>,
     pub(crate) config: crate::config::Config,
     pub(crate) refresh_interval: Duration,
+    pub collector_errors: std::collections::HashMap<String, String>,
     pub scheduler_rx:
         Option<tokio::sync::mpsc::UnboundedReceiver<crate::collectors::CollectorOutput>>,
     pub scheduler_tx:
@@ -423,6 +424,7 @@ impl App {
             config,
             refresh_interval,
             theme,
+            collector_errors: std::collections::HashMap::new(),
             scheduler_rx: Some(rx),
             scheduler_tx: Some(tx),
             provider,
@@ -432,6 +434,14 @@ impl App {
     pub(crate) fn poll_scheduler(&mut self) {
         if let Some(ref mut rx) = self.scheduler_rx {
             while let Ok(output) = rx.try_recv() {
+                // Record error (or clear it)
+                if let Some(err) = output.error {
+                    self.collector_errors
+                        .insert(output.collector_id.to_string(), err);
+                } else {
+                    self.collector_errors.remove(output.collector_id);
+                }
+
                 match output.collector_id {
                     "containers" => {
                         if let Some(rows) = output
