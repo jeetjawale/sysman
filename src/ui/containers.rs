@@ -14,14 +14,15 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
         return;
     }
 
-    let draw_area = if let Some(err) = app.collector_errors.get("containers") {
+    let draw_area = if let Some(raw_err) = app.collector_errors.get("containers") {
+        let diagnostic = crate::collectors::interpret_error("containers", raw_err);
         let error_chunks = Layout::default()
             .direction(Direction::Vertical)
-            .constraints([Constraint::Length(3), Constraint::Min(0)])
+            .constraints([Constraint::Length(6), Constraint::Min(0)])
             .split(area);
 
         frame.render_widget(
-            widgets::error_block(&app.theme, "Containers Error", err),
+            widgets::error_block(&app.theme, "Containers Diagnostics", diagnostic),
             error_chunks[0],
         );
         error_chunks[1]
