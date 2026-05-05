@@ -306,3 +306,11 @@ pub fn process_sort_label(sort: crate::cli::ProcessSort) -> &'static str {
         crate::cli::ProcessSort::Name => "name",
     }
 }
+
+/// A reusable error block for displaying diagnostic messages
+pub fn error_block<'a>(theme: &Theme, title: &'a str, message: &'a str) -> Paragraph<'a> {
+    Paragraph::new(message)
+        .block(block(theme, title).border_style(Style::default().fg(Color::Red)))
+        .style(Style::default().fg(Color::Red))
+        .alignment(Alignment::Center)
+}
