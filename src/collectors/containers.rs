@@ -1,8 +1,9 @@
 use crate::collectors::CommandProvider;
 use anyhow::Result;
 use async_trait::async_trait;
+use std::any::Any;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ContainerRow {
     pub id: String,
     pub name: String,
@@ -31,7 +32,7 @@ impl crate::collectors::Collector for ContainersCollector {
     async fn collect(
         &self,
         provider: &dyn crate::collectors::CommandProvider,
-        _previous: Option<&crate::collectors::Snapshot>,
+        previous: Option<&crate::collectors::Snapshot>,
     ) -> Result<crate::collectors::CollectorOutput, crate::collectors::CollectorError> {
         let (rows, error) = match collect_docker(provider).await {
             Ok(rows) => (rows, None),
@@ -41,9 +42,18 @@ impl crate::collectors::Collector for ContainersCollector {
             },
         };
 
+        let payload = if let Some(prev) = previous
+            && prev.containers == rows
+            && error.is_none()
+        {
+            None
+        } else {
+            Some(Box::new(rows) as Box<dyn Any + Send + Sync>)
+        };
+
         Ok(crate::collectors::CollectorOutput {
             collector_id: "containers",
-            payload: Some(Box::new(rows)),
+            payload,
             error,
         })
     }
