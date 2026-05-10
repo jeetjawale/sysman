@@ -51,7 +51,7 @@ pub async fn run() -> Result<()> {
 
 async fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<()> {
     let mut app = App::new();
-    app.refresh();
+    app.refresh().await;
 
     loop {
         app.poll_background_jobs();
@@ -60,7 +60,7 @@ async fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Resul
 
         if event::poll(TICK_RATE)?
             && let Event::Key(key) = event::read()?
-            && app.handle_key(key)
+            && app.handle_key(key).await
         {
             break;
         }
@@ -70,7 +70,7 @@ async fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Resul
         app.last_tick = Instant::now();
 
         if app.last_refresh.elapsed() >= app.refresh_interval {
-            app.refresh();
+            app.refresh().await;
             app.is_loading = false;
         }
     }
@@ -470,7 +470,7 @@ impl App {
 
     // -- Data refresh ------------------------------------------------------
 
-    pub(crate) fn refresh(&mut self) {
+    pub(crate) async fn refresh(&mut self) {
         let elapsed = self.last_refresh.elapsed().as_secs_f64().max(1.0);
         let filter = collectors::CollectionFilter {
             medium_lane: self.refresh_count.is_multiple_of(5),
@@ -485,7 +485,8 @@ impl App {
             200,
             filter,
             self.snapshot.as_ref(),
-        ) {
+        ).await
+        {
             Ok(mut snapshot) => {
                 self.refresh_count += 1;
                 snapshot.processes =
@@ -499,16 +500,16 @@ impl App {
 
                 self.networks.refresh(true);
                 let interface_addresses =
-                    collectors::netstat::collect_interface_addresses(self.provider.as_ref());
+                    collectors::netstat::collect_interface_addresses(self.provider.as_ref()).await;
                 let interface_link_details =
-                    collectors::netstat::collect_interface_link_details(self.provider.as_ref());
+                    collectors::netstat::collect_interface_link_details(self.provider.as_ref()).await;
                 self.interfaces = self.collect_interface_views(
                     &interface_addresses,
                     &interface_link_details,
                     elapsed,
                 );
                 self.connections =
-                    collectors::netstat::collect_connections(self.provider.as_ref(), 200);
+                    collectors::netstat::collect_connections(self.provider.as_ref(), 200).await;
                 let max_conn_scroll = self.filtered_connections().len().saturating_sub(1);
                 self.connection_scroll = self.connection_scroll.min(max_conn_scroll);
                 let (process_rows, process_counters) =
@@ -517,7 +518,7 @@ impl App {
                         &self.network_process_counters,
                         elapsed,
                         12,
-                    );
+                    ).await;
                 self.network_process_rows = process_rows;
                 self.network_process_counters = process_counters;
                 let (io_rows, io_counters) =
@@ -525,7 +526,7 @@ impl App {
                 self.disk_io_rows = io_rows;
                 self.disk_io_counters = io_counters;
                 self.smart_health_rows =
-                    collectors::storage::collect_smart_health(self.provider.as_ref(), 8);
+                    collectors::storage::collect_smart_health(self.provider.as_ref(), 8).await;
                 self.push_histories(&snapshot, elapsed);
 
                 self.status_line = format!(
@@ -538,17 +539,17 @@ impl App {
                 );
                 self.snapshot = Some(snapshot);
                 if self.active_tab == Tab::Services {
-                    self.refresh_selected_service_logs();
-                    self.refresh_selected_service_failure_details();
+                    self.refresh_selected_service_logs().await;
+                    self.refresh_selected_service_failure_details().await;
                 }
                 if self.active_tab == Tab::Logs || self.active_tab == Tab::Overview {
-                    self.refresh_logs_view();
+                    self.refresh_logs_view().await;
                 }
                 if self.active_tab == Tab::Processes {
-                    self.refresh_selected_process_details();
+                    self.refresh_selected_process_details().await;
                 }
                 if self.active_tab == Tab::Containers && self.container_view_logs {
-                    self.refresh_selected_container_logs();
+                    self.refresh_selected_container_logs().await;
                 }
             }
             Err(error) => self.status_line = format!("Refresh failed: {error}"),
@@ -557,7 +558,7 @@ impl App {
         self.last_refresh = Instant::now();
     }
 
-    pub(crate) fn act_on_selected_container(&mut self, action: &str) {
+    pub(crate) async fn act_on_selected_container(&mut self, action: &str) {
         let Some(snapshot) = self.snapshot.as_ref() else {
             self.status_line = "No snapshot loaded".into();
             return;
@@ -572,10 +573,10 @@ impl App {
         let id = snapshot.containers[index].id.clone();
         let name = snapshot.containers[index].name.clone();
 
-        match collectors::containers::act_on_container(self.provider.as_ref(), &id, action) {
+        match collectors::containers::act_on_container(self.provider.as_ref(), &id, action).await {
             Ok(_) => {
                 self.status_line = format!("{} sent to container {} ({})", action, name, id);
-                self.refresh();
+                self.refresh().await;
             }
             Err(error) => {
                 self.status_line = format!("Failed to {} container: {}", action, error);
@@ -583,7 +584,7 @@ impl App {
         }
     }
 
-    pub(crate) fn refresh_selected_container_logs(&mut self) {
+    pub(crate) async fn refresh_selected_container_logs(&mut self) {
         let Some(snapshot) = self.snapshot.as_ref() else {
             return;
         };
@@ -596,7 +597,7 @@ impl App {
         let id = snapshot.containers[index].id.clone();
         self.container_logs_id = Some(id.clone());
 
-        match collectors::containers::get_container_logs(self.provider.as_ref(), &id, 100) {
+        match collectors::containers::get_container_logs(self.provider.as_ref(), &id, 100).await {
             Ok(logs) => {
                 self.container_logs = logs;
                 self.container_logs_error = None;
@@ -849,7 +850,7 @@ impl App {
         };
     }
 
-    pub(crate) fn cycle_process_view(&mut self) {
+    pub(crate) async fn cycle_process_view(&mut self) {
         self.process_view = match self.process_view {
             ProcessViewMode::Flat => ProcessViewMode::Tree,
             ProcessViewMode::Tree => ProcessViewMode::User,
@@ -858,10 +859,10 @@ impl App {
             ProcessViewMode::Container => ProcessViewMode::Flat,
         };
         self.process_scroll = 0;
-        self.refresh_selected_process_details();
+        self.refresh_selected_process_details().await;
     }
 
-    pub(crate) fn set_tab(&mut self, tab: Tab) {
+    pub(crate) async fn set_tab(&mut self, tab: Tab) {
         let from = self.active_tab;
         if from == tab {
             return;
@@ -872,14 +873,14 @@ impl App {
 
         match tab {
             Tab::Services => {
-                self.refresh_selected_service_logs();
-                self.refresh_selected_service_failure_details();
+                self.refresh_selected_service_logs().await;
+                self.refresh_selected_service_failure_details().await;
             }
             Tab::Processes => {
-                self.refresh_selected_process_details();
+                self.refresh_selected_process_details().await;
             }
             Tab::Logs => {
-                self.refresh_logs_view();
+                self.refresh_logs_view().await;
             }
             _ => {}
         }
@@ -887,7 +888,7 @@ impl App {
         self.notify_scheduler_visibility();
     }
 
-    pub(crate) fn next_tab(&mut self) {
+    pub(crate) async fn next_tab(&mut self) {
         let next = match self.active_tab {
             Tab::Overview => Tab::Cpu,
             Tab::Cpu => Tab::Memory,
@@ -902,10 +903,10 @@ impl App {
             Tab::Hardware => Tab::Help,
             Tab::Help => Tab::Overview,
         };
-        self.set_tab(next);
+        self.set_tab(next).await;
     }
 
-    pub(crate) fn previous_tab(&mut self) {
+    pub(crate) async fn previous_tab(&mut self) {
         let prev = match self.active_tab {
             Tab::Overview => Tab::Help,
             Tab::Cpu => Tab::Overview,
@@ -920,17 +921,17 @@ impl App {
             Tab::Hardware => Tab::Logs,
             Tab::Help => Tab::Hardware,
         };
-        self.set_tab(prev);
+        self.set_tab(prev).await;
     }
 
-    pub(crate) fn scroll_down(&mut self) {
+    pub(crate) async fn scroll_down(&mut self) {
         match self.active_tab {
             Tab::Processes => {
                 if let Some(snapshot) = self.snapshot.as_ref() {
                     let rows = self.process_view_rows(snapshot);
                     let max_scroll = rows.len().saturating_sub(1);
                     self.process_scroll = (self.process_scroll + 1).min(max_scroll);
-                    self.refresh_selected_process_details();
+                    self.refresh_selected_process_details().await;
                 }
             }
             Tab::Containers => {
@@ -953,8 +954,8 @@ impl App {
                 if let Some(snapshot) = self.snapshot.as_ref() {
                     let max_scroll = snapshot.services.len().saturating_sub(1);
                     self.service_scroll = (self.service_scroll + 1).min(max_scroll);
-                    self.refresh_selected_service_logs();
-                    self.refresh_selected_service_failure_details();
+                    self.refresh_selected_service_logs().await;
+                    self.refresh_selected_service_failure_details().await;
                 }
             }
             Tab::Logs => {
@@ -965,19 +966,19 @@ impl App {
         }
     }
 
-    pub(crate) fn scroll_up(&mut self) {
+    pub(crate) async fn scroll_up(&mut self) {
         match self.active_tab {
             Tab::Processes => {
                 self.process_scroll = self.process_scroll.saturating_sub(1);
-                self.refresh_selected_process_details();
+                self.refresh_selected_process_details().await;
             }
             Tab::Containers => self.container_scroll = self.container_scroll.saturating_sub(1),
             Tab::Network => self.connection_scroll = self.connection_scroll.saturating_sub(1),
             Tab::Disk => self.disk_scroll = self.disk_scroll.saturating_sub(1),
             Tab::Services => {
                 self.service_scroll = self.service_scroll.saturating_sub(1);
-                self.refresh_selected_service_logs();
-                self.refresh_selected_service_failure_details();
+                self.refresh_selected_service_logs().await;
+                self.refresh_selected_service_failure_details().await;
             }
             Tab::Logs => {
                 self.logs_autoscroll = false;
@@ -987,19 +988,19 @@ impl App {
         }
     }
 
-    pub(crate) fn scroll_top(&mut self) {
+    pub(crate) async fn scroll_top(&mut self) {
         match self.active_tab {
             Tab::Processes => {
                 self.process_scroll = 0;
-                self.refresh_selected_process_details();
+                self.refresh_selected_process_details().await;
             }
             Tab::Containers => self.container_scroll = 0,
             Tab::Network => self.connection_scroll = 0,
             Tab::Disk => self.disk_scroll = 0,
             Tab::Services => {
                 self.service_scroll = 0;
-                self.refresh_selected_service_logs();
-                self.refresh_selected_service_failure_details();
+                self.refresh_selected_service_logs().await;
+                self.refresh_selected_service_failure_details().await;
             }
             Tab::Logs => {
                 self.logs_autoscroll = false;
@@ -1009,13 +1010,13 @@ impl App {
         }
     }
 
-    pub(crate) fn scroll_bottom(&mut self) {
+    pub(crate) async fn scroll_bottom(&mut self) {
         match self.active_tab {
             Tab::Processes => {
                 if let Some(snapshot) = self.snapshot.as_ref() {
                     let rows = self.process_view_rows(snapshot);
                     self.process_scroll = rows.len().saturating_sub(1);
-                    self.refresh_selected_process_details();
+                    self.refresh_selected_process_details().await;
                 }
             }
             Tab::Containers => {
@@ -1034,8 +1035,8 @@ impl App {
             Tab::Services => {
                 if let Some(snapshot) = self.snapshot.as_ref() {
                     self.service_scroll = snapshot.services.len().saturating_sub(1);
-                    self.refresh_selected_service_logs();
-                    self.refresh_selected_service_failure_details();
+                    self.refresh_selected_service_logs().await;
+                    self.refresh_selected_service_failure_details().await;
                 }
             }
             Tab::Logs => {
@@ -1206,7 +1207,7 @@ impl App {
         rows.get(index).map(|row| row.process)
     }
 
-    pub(crate) fn kill_selected_process(&mut self, force: bool) {
+    pub(crate) async fn kill_selected_process(&mut self, force: bool) {
         let Some(snapshot) = self.snapshot.as_ref() else {
             self.status_line = "No snapshot loaded".into();
             return;
@@ -1218,12 +1219,12 @@ impl App {
         let pid = process.pid.clone();
         let signal = if force { "-KILL" } else { "-TERM" };
         let action = if force { "SIGKILL" } else { "SIGTERM" };
-        let output = self.provider.run("kill", &[signal, &pid]);
+        let output = self.provider.run("kill", &[signal, &pid]).await;
 
         match output {
             Ok(output) if output.success => {
                 self.status_line = format!("{action} sent to PID {pid}");
-                self.refresh();
+                self.refresh().await;
             }
             Ok(output) => {
                 let stderr = output.stderr.trim().to_string();
@@ -1239,7 +1240,7 @@ impl App {
         }
     }
 
-    pub(crate) fn apply_renice_selected(&mut self) {
+    pub(crate) async fn apply_renice_selected(&mut self) {
         let Some(snapshot) = self.snapshot.as_ref() else {
             self.status_line = "No snapshot loaded".into();
             return;
@@ -1261,12 +1262,13 @@ impl App {
         let pid = process.pid.clone();
         let output = self
             .provider
-            .run("renice", &[&nice.to_string(), "-p", &pid]);
+            .run("renice", &[&nice.to_string(), "-p", &pid])
+            .await;
 
         match output {
             Ok(output) if output.success => {
                 self.status_line = format!("Set PID {pid} nice to {nice}");
-                self.refresh();
+                self.refresh().await;
             }
             Ok(output) => {
                 let stderr = output.stderr.trim().to_string();
@@ -1282,7 +1284,7 @@ impl App {
         }
     }
 
-    pub(crate) fn apply_pin_selected(&mut self) {
+    pub(crate) async fn apply_pin_selected(&mut self) {
         if !cfg!(target_os = "linux") {
             self.status_line = "CPU affinity is currently supported on Linux only".into();
             return;
@@ -1313,12 +1315,13 @@ impl App {
         let pid = process.pid.clone();
         let output = self
             .provider
-            .run("taskset", &["-cp", &core.to_string(), &pid]);
+            .run("taskset", &["-cp", &core.to_string(), &pid])
+            .await;
 
         match output {
             Ok(output) if output.success => {
                 self.status_line = format!("Pinned PID {pid} to CPU core {core}");
-                self.refresh();
+                self.refresh().await;
             }
             Ok(output) => {
                 let stderr = output.stderr.trim().to_string();
@@ -1413,15 +1416,15 @@ impl App {
         }
     }
 
-    pub(crate) fn kill_selected_connection(&mut self) {
+    pub(crate) async fn kill_selected_connection(&mut self) {
         let Some(conn) = self.selected_connection() else {
             self.status_line = "No connection selected".into();
             return;
         };
-        match collectors::netstat::kill_connection(self.provider.as_ref(), conn) {
+        match collectors::netstat::kill_connection(self.provider.as_ref(), conn).await {
             Ok(msg) => {
                 self.status_line = msg;
-                self.refresh();
+                self.refresh().await;
             }
             Err(error) => {
                 self.status_line = error;
@@ -1429,15 +1432,15 @@ impl App {
         }
     }
 
-    pub(crate) fn block_selected_remote_ip(&mut self) {
+    pub(crate) async fn block_selected_remote_ip(&mut self) {
         let Some(conn) = self.selected_connection() else {
             self.status_line = "No connection selected".into();
             return;
         };
-        match collectors::netstat::block_ip(self.provider.as_ref(), &conn.remote_ip) {
+        match collectors::netstat::block_ip(self.provider.as_ref(), &conn.remote_ip).await {
             Ok(msg) => {
                 self.status_line = msg;
-                self.refresh();
+                self.refresh().await;
             }
             Err(error) => {
                 self.status_line = error;
@@ -1445,7 +1448,7 @@ impl App {
         }
     }
 
-    pub(crate) fn run_network_tools(&mut self) {
+    pub(crate) async fn run_network_tools(&mut self) {
         let target = self.network_tool_value.trim();
         if target.is_empty() {
             self.status_line = "Network tools target is empty".into();
@@ -1457,28 +1460,28 @@ impl App {
         self.network_tool_output.push(String::new());
         self.network_tool_output.push("DNS".into());
         self.network_tool_output.extend(
-            collectors::netstat::run_dns_lookup(self.provider.as_ref(), target, 6)
+            collectors::netstat::run_dns_lookup(self.provider.as_ref(), target, 6).await
                 .into_iter()
                 .map(|line| format!("  {line}")),
         );
         self.network_tool_output.push(String::new());
         self.network_tool_output.push("Ping".into());
         self.network_tool_output.extend(
-            collectors::netstat::run_ping(self.provider.as_ref(), target, 6)
+            collectors::netstat::run_ping(self.provider.as_ref(), target, 6).await
                 .into_iter()
                 .map(|line| format!("  {line}")),
         );
         self.network_tool_output.push(String::new());
         self.network_tool_output.push("Traceroute".into());
         self.network_tool_output.extend(
-            collectors::netstat::run_traceroute(self.provider.as_ref(), target, 6)
+            collectors::netstat::run_traceroute(self.provider.as_ref(), target, 6).await
                 .into_iter()
                 .map(|line| format!("  {line}")),
         );
         self.network_tool_output.push(String::new());
         self.network_tool_output.push("HTTP probe".into());
         self.network_tool_output.extend(
-            collectors::netstat::run_http_probe(self.provider.as_ref(), target, 4)
+            collectors::netstat::run_http_probe(self.provider.as_ref(), target, 4).await
                 .into_iter()
                 .map(|line| format!("  {line}")),
         );
@@ -1498,7 +1501,7 @@ impl App {
             .map(|service| service.name.clone())
     }
 
-    pub(crate) fn refresh_selected_service_logs(&mut self) {
+    pub(crate) async fn refresh_selected_service_logs(&mut self) {
         self.service_logs.clear();
         self.service_logs_error = None;
 
@@ -1509,13 +1512,13 @@ impl App {
             return;
         };
 
-        match collectors::systemd::collect_service_logs(self.provider.as_ref(), &service, 8) {
+        match collectors::systemd::collect_service_logs(self.provider.as_ref(), &service, 8).await {
             Ok(lines) => self.service_logs = lines,
             Err(error) => self.service_logs_error = Some(error.to_string()),
         }
     }
 
-    pub(crate) fn refresh_selected_service_failure_details(&mut self) {
+    pub(crate) async fn refresh_selected_service_failure_details(&mut self) {
         self.service_failure_details = None;
         self.service_failure_error = None;
 
@@ -1526,17 +1529,17 @@ impl App {
             return;
         };
 
-        match collectors::systemd::collect_service_failure_details(self.provider.as_ref(), &service)
+        match collectors::systemd::collect_service_failure_details(self.provider.as_ref(), &service).await
         {
             Ok(details) => self.service_failure_details = Some(details),
             Err(error) => self.service_failure_error = Some(error.to_string()),
         }
     }
 
-    pub(crate) fn refresh_logs_view(&mut self) {
-        self.logs_journal = collectors::logs::collect_journal_lines(self.provider.as_ref(), 200);
-        self.logs_syslog = collectors::logs::collect_syslog_lines(self.provider.as_ref(), 200);
-        self.logs_dmesg = collectors::logs::collect_dmesg_lines(self.provider.as_ref(), 200);
+    pub(crate) async fn refresh_logs_view(&mut self) {
+        self.logs_journal = collectors::logs::collect_journal_lines(self.provider.as_ref(), 200).await;
+        self.logs_syslog = collectors::logs::collect_syslog_lines(self.provider.as_ref(), 200).await;
+        self.logs_dmesg = collectors::logs::collect_dmesg_lines(self.provider.as_ref(), 200).await;
         self.update_error_spike();
         if self.logs_autoscroll {
             self.logs_scroll = usize::MAX / 4;
@@ -1600,16 +1603,16 @@ impl App {
         self.logs_scroll = 0;
     }
 
-    pub(crate) fn cycle_service_state_filter(&mut self) {
+    pub(crate) async fn cycle_service_state_filter(&mut self) {
         self.service_state_filter = match self.service_state_filter {
             ServiceState::Running => ServiceState::Failed,
             ServiceState::Failed => ServiceState::All,
             ServiceState::All => ServiceState::Running,
         };
         self.service_scroll = 0;
-        self.refresh();
-        self.refresh_selected_service_logs();
-        self.refresh_selected_service_failure_details();
+        self.refresh().await;
+        self.refresh_selected_service_logs().await;
+        self.refresh_selected_service_failure_details().await;
     }
 
     pub(crate) fn service_state_filter_label(&self) -> &'static str {
@@ -1727,7 +1730,7 @@ impl App {
             .collect()
     }
 
-    pub(crate) fn refresh_selected_process_details(&mut self) {
+    pub(crate) async fn refresh_selected_process_details(&mut self) {
         self.process_open_files = Ok(Vec::new());
         self.process_open_ports.clear();
         self.process_detail_error = None;
@@ -1755,7 +1758,7 @@ impl App {
             }
         }
         self.process_open_ports =
-            collectors::procs::collect_open_ports(self.provider.as_ref(), pid, 8);
+            collectors::procs::collect_open_ports(self.provider.as_ref(), pid, 8).await;
 
         let details = collectors::procs::collect_process_details(pid, 3);
         self.process_cmdline = Some(details.cmdline);
@@ -1806,16 +1809,18 @@ impl App {
         let (sender, receiver) = mpsc::channel::<DiskScanEvent>();
         self.disk_scan_receiver = Some(receiver);
         self.status_line = format!("Starting async disk scan for {mount} (depth {depth})");
-        thread::spawn(move || {
+        tokio::spawn(async move {
             let _ = sender.send(DiskScanEvent::Progress("scanning directories".into()));
             let dir_rows = collectors::storage::collect_directory_sizes_with_depth(
                 provider.as_ref(),
                 &mount,
                 depth,
                 12,
-            );
+            )
+            .await;
             let _ = sender.send(DiskScanEvent::Progress("scanning large files".into()));
-            let large_rows = collectors::storage::collect_large_files(provider.as_ref(), &mount, 8);
+            let large_rows =
+                collectors::storage::collect_large_files(provider.as_ref(), &mount, 8).await;
             if dir_rows.is_empty() && large_rows.is_empty() {
                 let _ = sender.send(DiskScanEvent::Failed(format!(
                     "No explorer data for {mount}"
@@ -1935,7 +1940,7 @@ impl App {
         }
     }
 
-    pub(crate) fn act_on_selected_service(&mut self, action: &str) {
+    pub(crate) async fn act_on_selected_service(&mut self, action: &str) {
         let Some(snapshot) = self.snapshot.as_ref() else {
             self.status_line = "No snapshot loaded".into();
             return;
@@ -1950,10 +1955,10 @@ impl App {
             return;
         }
 
-        match collectors::systemd::run_systemctl(self.provider.as_ref(), &[action, &service]) {
+        match collectors::systemd::run_systemctl(self.provider.as_ref(), &[action, &service]).await {
             Ok(_) => {
                 self.status_line = format!("service {service}: {action} OK");
-                self.refresh();
+                self.refresh().await;
             }
             Err(error) => {
                 self.status_line = format!("service {service}: {action} failed ({error})");

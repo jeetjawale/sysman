@@ -1,4 +1,5 @@
 use super::CommandProvider;
+use async_trait::async_trait;
 use std::collections::{BTreeMap, HashMap};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
@@ -33,12 +34,12 @@ pub struct InterfaceLinkDetails {
 }
 
 /// Collect active TCP/UDP connections via `ss`.
-pub fn collect_connections(provider: &dyn CommandProvider, limit: usize) -> Vec<ConnectionRow> {
+pub async fn collect_connections(provider: &dyn CommandProvider, limit: usize) -> Vec<ConnectionRow> {
     if !cfg!(target_os = "linux") {
         return Vec::new();
     }
 
-    let output = provider.run("ss", &["-tunapH"]);
+    let output = provider.run("ss", &["-tunapH"]).await;
     let Ok(output) = output else {
         return Vec::new();
     };
@@ -54,7 +55,7 @@ pub fn collect_connections(provider: &dyn CommandProvider, limit: usize) -> Vec<
         .collect()
 }
 
-pub fn collect_process_bandwidth(
+pub async fn collect_process_bandwidth(
     provider: &dyn CommandProvider,
     previous: &HashMap<u32, (u64, u64)>,
     elapsed_secs: f64,
@@ -64,7 +65,7 @@ pub fn collect_process_bandwidth(
         return (Vec::new(), previous.clone());
     }
 
-    let output = provider.run("ss", &["-tinapH"]);
+    let output = provider.run("ss", &["-tinapH"]).await;
     let Ok(output) = output else {
         return (Vec::new(), previous.clone());
     };
@@ -130,14 +131,14 @@ pub fn collect_process_bandwidth(
 }
 
 /// Collect interface → IP address mappings via `ip addr show`.
-pub fn collect_interface_addresses(
+pub async fn collect_interface_addresses(
     provider: &dyn CommandProvider,
 ) -> BTreeMap<String, Vec<String>> {
     if !cfg!(target_os = "linux") {
         return BTreeMap::new();
     }
 
-    let output = provider.run("ip", &["-o", "addr", "show"]);
+    let output = provider.run("ip", &["-o", "addr", "show"]).await;
     let Ok(output) = output else {
         return BTreeMap::new();
     };
@@ -169,14 +170,14 @@ pub fn collect_interface_addresses(
     interfaces
 }
 
-pub fn collect_interface_link_details(
+pub async fn collect_interface_link_details(
     provider: &dyn CommandProvider,
 ) -> BTreeMap<String, InterfaceLinkDetails> {
     if !cfg!(target_os = "linux") {
         return BTreeMap::new();
     }
 
-    let output = provider.run("ip", &["-o", "link", "show"]);
+    let output = provider.run("ip", &["-o", "link", "show"]).await;
     let Ok(output) = output else {
         return BTreeMap::new();
     };
@@ -239,7 +240,7 @@ fn parse_connection_line(line: &str) -> Option<ConnectionRow> {
     })
 }
 
-pub fn kill_connection(
+pub async fn kill_connection(
     provider: &dyn CommandProvider,
     conn: &ConnectionRow,
 ) -> Result<String, String> {
@@ -262,7 +263,7 @@ pub fn kill_connection(
                 "=",
                 &port.to_string(),
             ],
-        );
+        ).await;
         if let Ok(output) = kill_output
             && output.success
         {
@@ -275,6 +276,7 @@ pub fn kill_connection(
     };
     let output = provider
         .run("kill", &["-KILL", &pid.to_string()])
+        .await
         .map_err(|error| error.to_string())?;
     if output.success {
         Ok(format!("Killed connection owner PID {pid}"))
@@ -288,7 +290,7 @@ pub fn kill_connection(
     }
 }
 
-pub fn block_ip(provider: &dyn CommandProvider, ip: &str) -> Result<String, String> {
+pub async fn block_ip(provider: &dyn CommandProvider, ip: &str) -> Result<String, String> {
     if !cfg!(target_os = "linux") {
         return Err("IP blocking is currently supported on Linux hosts only".into());
     }
@@ -296,9 +298,10 @@ pub fn block_ip(provider: &dyn CommandProvider, ip: &str) -> Result<String, Stri
         return Err("No remote IP found for selected connection".into());
     }
 
-    if command_exists(provider, "ufw") {
+    if command_exists(provider, "ufw").await {
         let output = provider
             .run("ufw", &["--force", "deny", "from", ip])
+            .await
             .map_err(|error| error.to_string())?;
         if output.success {
             return Ok(format!("Blocked {ip} via ufw deny"));
@@ -313,6 +316,7 @@ pub fn block_ip(provider: &dyn CommandProvider, ip: &str) -> Result<String, Stri
 
     let input = provider
         .run("iptables", &["-I", "INPUT", "-s", ip, "-j", "DROP"])
+        .await
         .map_err(|error| error.to_string())?;
     if !input.success {
         let stderr = input.stderr.trim().to_string();
@@ -324,6 +328,7 @@ pub fn block_ip(provider: &dyn CommandProvider, ip: &str) -> Result<String, Stri
     }
     let output = provider
         .run("iptables", &["-I", "OUTPUT", "-d", ip, "-j", "DROP"])
+        .await
         .map_err(|error| error.to_string())?;
     if output.success {
         Ok(format!("Blocked {ip} via iptables"))
@@ -337,11 +342,11 @@ pub fn block_ip(provider: &dyn CommandProvider, ip: &str) -> Result<String, Stri
     }
 }
 
-pub fn run_dns_lookup(provider: &dyn CommandProvider, target: &str, limit: usize) -> Vec<String> {
+pub async fn run_dns_lookup(provider: &dyn CommandProvider, target: &str, limit: usize) -> Vec<String> {
     if target.trim().is_empty() {
         return vec!["Empty lookup target".into()];
     }
-    let getent = provider.run("getent", &["ahosts", target]);
+    let getent = provider.run("getent", &["ahosts", target]).await;
     if let Ok(output) = getent
         && output.success
     {
@@ -353,7 +358,7 @@ pub fn run_dns_lookup(provider: &dyn CommandProvider, target: &str, limit: usize
             .collect();
     }
 
-    let nslookup = provider.run("nslookup", &[target]);
+    let nslookup = provider.run("nslookup", &[target]).await;
     let Ok(output) = nslookup else {
         return vec!["DNS lookup command unavailable".into()];
     };
@@ -373,11 +378,11 @@ pub fn run_dns_lookup(provider: &dyn CommandProvider, target: &str, limit: usize
         .collect()
 }
 
-pub fn run_ping(provider: &dyn CommandProvider, target: &str, limit: usize) -> Vec<String> {
+pub async fn run_ping(provider: &dyn CommandProvider, target: &str, limit: usize) -> Vec<String> {
     if target.trim().is_empty() {
         return vec!["Empty ping target".into()];
     }
-    let output = provider.run("ping", &["-c", "2", "-W", "1", target]);
+    let output = provider.run("ping", &["-c", "2", "-W", "1", target]).await;
     let Ok(output) = output else {
         return vec!["Ping command unavailable".into()];
     };
@@ -399,12 +404,12 @@ pub fn run_ping(provider: &dyn CommandProvider, target: &str, limit: usize) -> V
     }
 }
 
-pub fn run_traceroute(provider: &dyn CommandProvider, target: &str, limit: usize) -> Vec<String> {
+pub async fn run_traceroute(provider: &dyn CommandProvider, target: &str, limit: usize) -> Vec<String> {
     if target.trim().is_empty() {
         return vec!["Empty traceroute target".into()];
     }
 
-    let tracepath = provider.run("tracepath", &["-n", target]);
+    let tracepath = provider.run("tracepath", &["-n", target]).await;
     if let Ok(output) = tracepath
         && output.success
     {
@@ -416,7 +421,7 @@ pub fn run_traceroute(provider: &dyn CommandProvider, target: &str, limit: usize
             .collect();
     }
 
-    let traceroute = provider.run("traceroute", &["-n", "-m", "6", target]);
+    let traceroute = provider.run("traceroute", &["-n", "-m", "6", target]).await;
     let Ok(output) = traceroute else {
         return vec!["Traceroute command unavailable".into()];
     };
@@ -437,7 +442,7 @@ pub fn run_traceroute(provider: &dyn CommandProvider, target: &str, limit: usize
     }
 }
 
-pub fn run_http_probe(provider: &dyn CommandProvider, target: &str, limit: usize) -> Vec<String> {
+pub async fn run_http_probe(provider: &dyn CommandProvider, target: &str, limit: usize) -> Vec<String> {
     if target.trim().is_empty() {
         return vec!["Empty HTTP probe target".into()];
     }
@@ -460,7 +465,7 @@ pub fn run_http_probe(provider: &dyn CommandProvider, target: &str, limit: usize
             "code=%{http_code} ip=%{remote_ip} connect=%{time_connect}s total=%{time_total}s",
             &host,
         ],
-    );
+    ).await;
     let Ok(output) = output else {
         return vec!["HTTP probe command unavailable (curl)".into()];
     };
@@ -564,8 +569,9 @@ fn parse_counter(line: &str, marker: &str) -> Option<u64> {
         .and_then(|value| value.parse::<u64>().ok())
 }
 
-fn command_exists(provider: &dyn CommandProvider, bin: &str) -> bool {
+async fn command_exists(provider: &dyn CommandProvider, bin: &str) -> bool {
     provider
         .run("which", &[bin])
+        .await
         .is_ok_and(|output| output.success)
 }

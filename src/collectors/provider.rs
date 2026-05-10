@@ -1,10 +1,11 @@
 use anyhow::Result;
+use async_trait::async_trait;
 #[cfg(test)]
 use anyhow::anyhow;
-use std::process::Command as ProcessCommand;
 
+#[async_trait]
 pub trait CommandProvider: Send + Sync {
-    fn run(&self, command: &str, args: &[&str]) -> Result<CommandOutput>;
+    async fn run(&self, command: &str, args: &[&str]) -> Result<CommandOutput>;
 }
 
 #[derive(Debug, Clone, Default)]
@@ -16,9 +17,13 @@ pub struct CommandOutput {
 
 pub struct RealProvider;
 
+#[async_trait]
 impl CommandProvider for RealProvider {
-    fn run(&self, command: &str, args: &[&str]) -> Result<CommandOutput> {
-        let mut out = ProcessCommand::new(command).args(args).output()?;
+    async fn run(&self, command: &str, args: &[&str]) -> Result<CommandOutput> {
+        let mut out = tokio::process::Command::new(command)
+            .args(args)
+            .output()
+            .await?;
 
         // If the command failed with a permission-like error, try with sudo non-interactive.
         // List of common tools that often require root for full functionality.
@@ -41,10 +46,14 @@ impl CommandProvider for RealProvider {
             // This only succeeds if the user has passwordless sudo for this command.
             let mut sudo_args = vec!["-n", command];
             sudo_args.extend_from_slice(args);
-            if let Ok(sudo_out) = ProcessCommand::new("sudo").args(&sudo_args).output()
-                && sudo_out.status.success()
+            if let Ok(sudo_out) = tokio::process::Command::new("sudo")
+                .args(&sudo_args)
+                .output()
+                .await
             {
-                out = sudo_out;
+                if sudo_out.status.success() {
+                    out = sudo_out;
+                }
             }
         }
 
@@ -70,8 +79,9 @@ pub struct MockProvider {
 }
 
 #[cfg(test)]
+#[async_trait]
 impl CommandProvider for MockProvider {
-    fn run(&self, command: &str, args: &[&str]) -> Result<CommandOutput> {
+    async fn run(&self, command: &str, args: &[&str]) -> Result<CommandOutput> {
         let key = format!("{} {}", command, args.join(" "));
         match self.responses.get(&key) {
             Some(MockBehavior::Success(out)) => Ok(out.clone()),
@@ -90,8 +100,8 @@ impl CommandProvider for MockProvider {
 mod resilience_tests {
     use super::*;
 
-    #[test]
-    fn test_mock_provider_fault_injection() {
+    #[tokio::test]
+    async fn test_mock_provider_fault_injection() {
         let mut responses = std::collections::HashMap::new();
         responses.insert(
             "ls -l".to_string(),
@@ -101,7 +111,7 @@ mod resilience_tests {
         );
 
         let provider = MockProvider { responses };
-        let result = provider.run("ls", &["-l"]).unwrap();
+        let result = provider.run("ls", &["-l"]).await.unwrap();
         assert!(!result.success);
         assert_eq!(result.stderr, "permission denied");
     }
