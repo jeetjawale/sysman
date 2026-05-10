@@ -85,8 +85,8 @@ pub fn collect_open_files(pid: u32, limit: usize) -> Result<Vec<String>, String>
     Ok(set.into_iter().take(limit).collect())
 }
 
-pub fn collect_open_ports(provider: &dyn CommandProvider, pid: u32, limit: usize) -> Vec<String> {
-    let output = provider.run("ss", &["-tunapH"]);
+pub async fn collect_open_ports(provider: &dyn CommandProvider, pid: u32, limit: usize) -> Vec<String> {
+    let output = provider.run("ss", &["-tunapH"]).await;
     let Ok(output) = output else {
         return Vec::new();
     };

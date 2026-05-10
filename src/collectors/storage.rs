@@ -34,9 +34,9 @@ pub struct SmartHealthRow {
 pub type DiskIoCounters = HashMap<String, (u64, u64)>;
 
 /// Collect all mounted disk partitions.
-pub fn collect_disks(provider: &dyn CommandProvider) -> Vec<DiskRow> {
+pub async fn collect_disks(provider: &dyn CommandProvider) -> Vec<DiskRow> {
     let disks = Disks::new_with_refreshed_list();
-    let inode_map = collect_inode_usage_map(provider);
+    let inode_map = collect_inode_usage_map(provider).await;
     disks
         .list()
         .iter()
@@ -59,12 +59,12 @@ pub fn collect_disks(provider: &dyn CommandProvider) -> Vec<DiskRow> {
         .collect()
 }
 
-fn collect_inode_usage_map(provider: &dyn CommandProvider) -> HashMap<String, (u64, u64, f64)> {
+async fn collect_inode_usage_map(provider: &dyn CommandProvider) -> HashMap<String, (u64, u64, f64)> {
     if !cfg!(target_os = "linux") {
         return HashMap::new();
     }
 
-    let Ok(output) = provider.run("df", &["-Pi"]) else {
+    let Ok(output) = provider.run("df", &["-Pi"]).await else {
         return HashMap::new();
     };
     if !output.success {
@@ -150,13 +150,13 @@ fn is_partition_name(name: &str) -> bool {
     false
 }
 
-pub fn collect_directory_sizes_with_depth(
+pub async fn collect_directory_sizes_with_depth(
     provider: &dyn CommandProvider,
     path: &str,
     depth: usize,
     limit: usize,
 ) -> Vec<(String, u64)> {
-    let Ok(output) = provider.run("du", &["-xb", &format!("--max-depth={depth}"), path]) else {
+    let Ok(output) = provider.run("du", &["-xb", &format!("--max-depth={depth}"), path]).await else {
         return Vec::new();
     };
     if !output.success {
@@ -178,7 +178,7 @@ pub fn collect_directory_sizes_with_depth(
     rows.into_iter().take(limit).collect()
 }
 
-pub fn collect_large_files(
+pub async fn collect_large_files(
     provider: &dyn CommandProvider,
     path: &str,
     limit: usize,
@@ -192,7 +192,7 @@ pub fn collect_large_files(
             path, // $1
             &limit.to_string(), // $2
         ],
-    ) else {
+    ).await else {
         return Vec::new();
     };
     if !output.success {
@@ -211,15 +211,15 @@ pub fn collect_large_files(
     rows
 }
 
-pub fn collect_smart_health(provider: &dyn CommandProvider, limit: usize) -> Vec<SmartHealthRow> {
+pub async fn collect_smart_health(provider: &dyn CommandProvider, limit: usize) -> Vec<SmartHealthRow> {
     if !cfg!(target_os = "linux") {
         return Vec::new();
     }
-    if !command_exists(provider, "smartctl") {
+    if !command_exists(provider, "smartctl").await {
         return Vec::new();
     }
 
-    let Ok(scan) = provider.run("smartctl", &["--scan-open"]) else {
+    let Ok(scan) = provider.run("smartctl", &["--scan-open"]).await else {
         return Vec::new();
     };
     if !scan.success {
@@ -232,12 +232,12 @@ pub fn collect_smart_health(provider: &dyn CommandProvider, limit: usize) -> Vec
         if device.is_empty() {
             continue;
         }
-        rows.push(read_single_smart_health(provider, device));
+        rows.push(read_single_smart_health(provider, device).await);
     }
     rows
 }
 
-fn read_single_smart_health(provider: &dyn CommandProvider, device: &str) -> SmartHealthRow {
+async fn read_single_smart_health(provider: &dyn CommandProvider, device: &str) -> SmartHealthRow {
     let mut row = SmartHealthRow {
         device: device.to_string(),
         overall: "unknown".into(),
@@ -245,7 +245,7 @@ fn read_single_smart_health(provider: &dyn CommandProvider, device: &str) -> Sma
         power_on_hours: None,
     };
 
-    let Ok(output) = provider.run("smartctl", &["-H", "-A", device]) else {
+    let Ok(output) = provider.run("smartctl", &["-H", "-A", device]).await else {
         row.overall = "unavailable".into();
         return row;
     };
@@ -289,8 +289,9 @@ fn read_single_smart_health(provider: &dyn CommandProvider, device: &str) -> Sma
     row
 }
 
-fn command_exists(provider: &dyn CommandProvider, binary: &str) -> bool {
+async fn command_exists(provider: &dyn CommandProvider, binary: &str) -> bool {
     provider
         .run("which", &[binary])
+        .await
         .is_ok_and(|output| output.success)
 }

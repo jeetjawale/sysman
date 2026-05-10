@@ -33,9 +33,9 @@ impl crate::collectors::Collector for ContainersCollector {
         provider: &dyn crate::collectors::CommandProvider,
         _previous: Option<&crate::collectors::Snapshot>,
     ) -> Result<crate::collectors::CollectorOutput, crate::collectors::CollectorError> {
-        let (rows, error) = match collect_docker(provider) {
+        let (rows, error) = match collect_docker(provider).await {
             Ok(rows) => (rows, None),
-            Err(e) => match collect_podman(provider) {
+            Err(e) => match collect_podman(provider).await {
                 Ok(rows) => (rows, None),
                 Err(pe) => (Vec::new(), Some(format!("Docker: {}\nPodman: {}", e, pe))),
             },
@@ -49,7 +49,7 @@ impl crate::collectors::Collector for ContainersCollector {
     }
 }
 
-fn collect_docker(provider: &dyn CommandProvider) -> Result<Vec<ContainerRow>> {
+async fn collect_docker(provider: &dyn CommandProvider) -> Result<Vec<ContainerRow>> {
     let output = provider
         .run(
             "docker",
@@ -60,6 +60,7 @@ fn collect_docker(provider: &dyn CommandProvider) -> Result<Vec<ContainerRow>> {
                 "{{.ID}}|{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}|{{.NetIO}}|{{.BlockIO}}|{{.PIDs}}",
             ],
         )
+        .await
         .map_err(|e| anyhow::anyhow!("Docker stats command failed: {}", e))?;
 
     if !output.success {
@@ -75,6 +76,7 @@ fn collect_docker(provider: &dyn CommandProvider) -> Result<Vec<ContainerRow>> {
             "docker",
             &["ps", "--format", "{{.ID}}|{{.Image}}|{{.Status}}"],
         )
+        .await
         .map_err(|e| anyhow::anyhow!("Docker ps command failed: {}", e))?;
     let ps_stdout = ps_output.stdout;
     let mut ps_info = std::collections::HashMap::new();
@@ -113,7 +115,7 @@ fn collect_docker(provider: &dyn CommandProvider) -> Result<Vec<ContainerRow>> {
     Ok(rows)
 }
 
-fn collect_podman(provider: &dyn CommandProvider) -> Result<Vec<ContainerRow>> {
+async fn collect_podman(provider: &dyn CommandProvider) -> Result<Vec<ContainerRow>> {
     let output = provider
         .run(
             "podman",
@@ -124,6 +126,7 @@ fn collect_podman(provider: &dyn CommandProvider) -> Result<Vec<ContainerRow>> {
                 "{{.ID}}|{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}|{{.NetIO}}|{{.BlockIO}}|{{.PIDs}}",
             ],
         )
+        .await
         .map_err(|e| anyhow::anyhow!("Podman stats command failed: {}", e))?;
 
     if !output.success {
@@ -138,6 +141,7 @@ fn collect_podman(provider: &dyn CommandProvider) -> Result<Vec<ContainerRow>> {
             "podman",
             &["ps", "--format", "{{.ID}}|{{.Image}}|{{.Status}}"],
         )
+        .await
         .map_err(|e| anyhow::anyhow!("Podman ps command failed: {}", e))?;
     let ps_stdout = ps_output.stdout;
     let mut ps_info = std::collections::HashMap::new();
@@ -176,9 +180,9 @@ fn collect_podman(provider: &dyn CommandProvider) -> Result<Vec<ContainerRow>> {
     Ok(rows)
 }
 
-pub fn act_on_container(provider: &dyn CommandProvider, id: &str, action: &str) -> Result<()> {
+pub async fn act_on_container(provider: &dyn CommandProvider, id: &str, action: &str) -> Result<()> {
     // Try Docker then Podman
-    if let Ok(output) = provider.run("docker", &[action, id])
+    if let Ok(output) = provider.run("docker", &[action, id]).await
         && output.success
     {
         return Ok(());
@@ -186,6 +190,7 @@ pub fn act_on_container(provider: &dyn CommandProvider, id: &str, action: &str) 
 
     let output = provider
         .run("podman", &[action, id])
+        .await
         .map_err(|e| anyhow::anyhow!("Podman command failed: {}", e))?;
 
     if output.success {
@@ -200,12 +205,12 @@ pub fn act_on_container(provider: &dyn CommandProvider, id: &str, action: &str) 
     }
 }
 
-pub fn get_container_logs(
+pub async fn get_container_logs(
     provider: &dyn CommandProvider,
     id: &str,
     limit: usize,
 ) -> Result<Vec<String>> {
-    if let Ok(output) = provider.run("docker", &["logs", "--tail", &limit.to_string(), id])
+    if let Ok(output) = provider.run("docker", &["logs", "--tail", &limit.to_string(), id]).await
         && output.success
     {
         let stdout = output.stdout;
@@ -214,6 +219,7 @@ pub fn get_container_logs(
 
     let output = provider
         .run("podman", &["logs", "--tail", &limit.to_string(), id])
+        .await
         .map_err(|e| anyhow::anyhow!("Podman command failed: {}", e))?;
 
     if output.success {
