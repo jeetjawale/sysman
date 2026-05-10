@@ -324,8 +324,8 @@ impl App {
         let provider_for_scheduler = Arc::clone(&provider);
         let (mut scheduler, rx, tx) = crate::collectors::Scheduler::new(provider_for_scheduler);
 
-        scheduler.add_collector(Box::new(crate::collectors::containers::ContainersCollector));
-        scheduler.add_collector(Box::new(crate::collectors::systemd::SystemdCollector));
+        scheduler.add_collector(Arc::new(crate::collectors::containers::ContainersCollector));
+        scheduler.add_collector(Arc::new(crate::collectors::systemd::SystemdCollector));
 
         tokio::spawn(async move {
             scheduler.start().await;
