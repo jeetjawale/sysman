@@ -2,9 +2,10 @@ use crate::cli::ServiceState;
 use crate::collectors::CommandProvider;
 use anyhow::{Result, anyhow, bail};
 use async_trait::async_trait;
+use std::any::Any;
 
 /// A single systemd service row for display.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ServiceRow {
     pub name: String,
     pub active: String,
@@ -18,7 +19,7 @@ pub struct ServiceSummary {
     pub failed: usize,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct ServiceStateCounts {
     pub running: usize,
     pub failed: usize,
@@ -266,6 +267,7 @@ async fn count_services_by_state(provider: &dyn CommandProvider, state: &str) ->
     Ok(count_nonempty_lines(&output))
 }
 
+#[derive(PartialEq)]
 pub struct SystemdPayload {
     pub rows: Vec<ServiceRow>,
     pub counts: Option<ServiceStateCounts>,
@@ -287,7 +289,7 @@ impl crate::collectors::Collector for SystemdCollector {
     async fn collect(
         &self,
         provider: &dyn crate::collectors::CommandProvider,
-        _previous: Option<&crate::collectors::Snapshot>,
+        previous: Option<&crate::collectors::Snapshot>,
     ) -> Result<crate::collectors::CollectorOutput, crate::collectors::CollectorError> {
         let rows_res = collect_services(provider, crate::cli::ServiceState::Running, 50).await;
         let counts_res = count_service_states(provider).await;
@@ -300,12 +302,22 @@ impl crate::collectors::Collector for SystemdCollector {
             None
         };
 
+        let rows = rows_res.unwrap_or_default();
+        let counts = counts_res.ok();
+
+        let payload = if let Some(prev) = previous
+            && prev.services == rows
+            && prev.service_state_counts == counts
+            && error.is_none()
+        {
+            None
+        } else {
+            Some(Box::new(SystemdPayload { rows, counts }) as Box<dyn Any + Send + Sync>)
+        };
+
         Ok(crate::collectors::CollectorOutput {
             collector_id: "systemd",
-            payload: Some(Box::new(SystemdPayload {
-                rows: rows_res.unwrap_or_default(),
-                counts: counts_res.ok(),
-            })),
+            payload,
             error,
         })
     }
