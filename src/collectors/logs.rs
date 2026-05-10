@@ -1,7 +1,7 @@
 use super::CommandProvider;
 
-fn run_lines(provider: &dyn CommandProvider, command: &str, args: &[&str]) -> Vec<String> {
-    let Ok(output) = provider.run(command, args) else {
+async fn run_lines(provider: &dyn CommandProvider, command: &str, args: &[&str]) -> Vec<String> {
+    let Ok(output) = provider.run(command, args).await else {
         return Vec::new();
     };
     if !output.success {
@@ -10,7 +10,7 @@ fn run_lines(provider: &dyn CommandProvider, command: &str, args: &[&str]) -> Ve
     output.stdout.lines().map(|line| line.to_string()).collect()
 }
 
-pub fn collect_journal_lines(provider: &dyn CommandProvider, limit: usize) -> Vec<String> {
+pub async fn collect_journal_lines(provider: &dyn CommandProvider, limit: usize) -> Vec<String> {
     if !cfg!(target_os = "linux") {
         return Vec::new();
     }
@@ -19,9 +19,10 @@ pub fn collect_journal_lines(provider: &dyn CommandProvider, limit: usize) -> Ve
         "journalctl",
         &["-n", &limit.to_string(), "--no-pager", "--output=short"],
     )
+    .await
 }
 
-pub fn collect_syslog_lines(provider: &dyn CommandProvider, limit: usize) -> Vec<String> {
+pub async fn collect_syslog_lines(provider: &dyn CommandProvider, limit: usize) -> Vec<String> {
     if !cfg!(target_os = "linux") {
         return Vec::new();
     }
@@ -29,23 +30,26 @@ pub fn collect_syslog_lines(provider: &dyn CommandProvider, limit: usize) -> Vec
         provider,
         "tail",
         &["-n", &limit.to_string(), "/var/log/syslog"],
-    );
+    )
+    .await;
     if lines.is_empty() {
         lines = run_lines(
             provider,
             "tail",
             &["-n", &limit.to_string(), "/var/log/messages"],
-        );
+        )
+        .await;
     }
     lines
 }
 
-pub fn collect_dmesg_lines(provider: &dyn CommandProvider, limit: usize) -> Vec<String> {
+pub async fn collect_dmesg_lines(provider: &dyn CommandProvider, limit: usize) -> Vec<String> {
     run_lines(
         provider,
         "dmesg",
         &["--ctime", "--nopager", "--level=err,warn,info"],
     )
+    .await
     .into_iter()
     .rev()
     .take(limit)
@@ -61,8 +65,8 @@ mod tests {
     use crate::collectors::provider::{CommandOutput, MockProvider};
     use std::collections::HashMap;
 
-    #[test]
-    fn test_collect_journal_lines_mock() {
+    #[tokio::test]
+    async fn test_collect_journal_lines_mock() {
         let mut responses = HashMap::new();
         responses.insert(
             "journalctl -n 10 --no-pager --output=short".to_string(),
@@ -74,7 +78,7 @@ mod tests {
         );
 
         let mock_provider = MockProvider { responses };
-        let lines = collect_journal_lines(&mock_provider, 10);
+        let lines = collect_journal_lines(&mock_provider, 10).await;
 
         #[cfg(target_os = "linux")]
         {

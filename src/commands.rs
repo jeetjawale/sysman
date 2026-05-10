@@ -3,20 +3,20 @@ use crate::collectors::{self, RealProvider};
 use anyhow::Result;
 use sysinfo::System;
 
-pub fn execute(command: Command) -> Result<()> {
+pub async fn execute(command: Command) -> Result<()> {
     match command {
         Command::Tui => Ok(()),
-        Command::Summary => print_summary(),
-        Command::System => print_system(),
+        Command::Summary => print_summary().await,
+        Command::System => print_system().await,
         Command::Memory => print_memory(),
-        Command::Disks => print_disks(),
+        Command::Disks => print_disks().await,
         Command::Processes { limit, sort } => print_processes(limit, sort),
-        Command::Services { state, limit } => print_services(state, limit),
-        Command::Service { name, action } => handle_service_action(&name, action),
+        Command::Services { state, limit } => print_services(state, limit).await,
+        Command::Service { name, action } => handle_service_action(&name, action).await,
     }
 }
 
-fn print_summary() -> Result<()> {
+async fn print_summary() -> Result<()> {
     let mut sys = System::new_all();
     sys.refresh_all();
     let provider = RealProvider;
@@ -26,7 +26,7 @@ fn print_summary() -> Result<()> {
         ..Default::default()
     };
     let snapshot =
-        collectors::collect_snapshot(&mut sys, &provider, ServiceState::Running, 10, filter, None)?;
+        collectors::collect_snapshot(&mut sys, &provider, ServiceState::Running, 10, filter, None).await?;
 
     println!("System Summary");
     println!("==============");
@@ -76,11 +76,11 @@ fn print_summary() -> Result<()> {
     Ok(())
 }
 
-fn print_system() -> Result<()> {
+async fn print_system() -> Result<()> {
     let mut system = System::new_all();
     system.refresh_all();
     let provider = RealProvider;
-    let hardware = collectors::host::collect_hardware_info(&provider);
+    let hardware = collectors::host::collect_hardware_info(&provider).await;
 
     println!("System Information");
     println!("==================");
@@ -161,9 +161,9 @@ fn print_memory() -> Result<()> {
     Ok(())
 }
 
-fn print_disks() -> Result<()> {
+async fn print_disks() -> Result<()> {
     let provider = RealProvider;
-    let disks = collectors::storage::collect_disks(&provider);
+    let disks = collectors::storage::collect_disks(&provider).await;
     println!("Disks");
     println!("=====");
     println!(
@@ -210,9 +210,9 @@ fn print_processes(limit: usize, sort: ProcessSort) -> Result<()> {
     Ok(())
 }
 
-fn print_services(state: ServiceState, limit: usize) -> Result<()> {
+async fn print_services(state: ServiceState, limit: usize) -> Result<()> {
     let provider = RealProvider;
-    let services = collectors::systemd::collect_services(&provider, state, limit)?;
+    let services = collectors::systemd::collect_services(&provider, state, limit).await?;
 
     println!("Services");
     println!("========");
@@ -228,7 +228,7 @@ fn print_services(state: ServiceState, limit: usize) -> Result<()> {
     Ok(())
 }
 
-fn handle_service_action(name: &str, action: ServiceAction) -> Result<()> {
+async fn handle_service_action(name: &str, action: ServiceAction) -> Result<()> {
     collectors::systemd::ensure_linux_systemd()?;
 
     let action_name = match action {
@@ -239,7 +239,7 @@ fn handle_service_action(name: &str, action: ServiceAction) -> Result<()> {
     };
 
     let provider = RealProvider;
-    let output = collectors::systemd::run_systemctl(&provider, &[action_name, name])?;
+    let output = collectors::systemd::run_systemctl(&provider, &[action_name, name]).await?;
     println!("{output}");
     Ok(())
 }

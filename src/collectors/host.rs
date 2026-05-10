@@ -109,20 +109,20 @@ pub fn linux_cached_memory() -> Option<u64> {
     })
 }
 
-pub fn collect_hardware_info(provider: &dyn CommandProvider) -> HardwareInfo {
+pub async fn collect_hardware_info(provider: &dyn CommandProvider) -> HardwareInfo {
     HardwareInfo {
         cpu_model: cpu_model().unwrap_or_else(|| "unknown".into()),
         cpu_arch: std::env::consts::ARCH.into(),
         cpu_cache: cpu_cache().unwrap_or_else(|| "unknown".into()),
-        temperatures: collect_temperatures(provider),
-        gpu_info: collect_gpu_info(provider),
+        temperatures: collect_temperatures(provider).await,
+        gpu_info: collect_gpu_info(provider).await,
         battery_info: collect_battery_info(),
-        login_users: collect_logged_in_users(provider),
-        login_history: collect_login_history(provider),
-        ssh_sessions: collect_ssh_sessions(provider),
-        failed_logins: collect_failed_logins(provider),
-        firewall_status: collect_firewall_status(provider),
-        security_modules: collect_security_modules(provider),
+        login_users: collect_logged_in_users(provider).await,
+        login_history: collect_login_history(provider).await,
+        ssh_sessions: collect_ssh_sessions(provider).await,
+        failed_logins: collect_failed_logins(provider).await,
+        firewall_status: collect_firewall_status(provider).await,
+        security_modules: collect_security_modules(provider).await,
     }
 }
 
@@ -143,9 +143,9 @@ pub fn collect_memory_runtime_info() -> MemoryRuntimeInfo {
     }
 }
 
-pub fn collect_gpu_runtime_info(provider: &dyn CommandProvider) -> GpuRuntimeInfo {
-    if command_exists(provider, "nvidia-smi")
-        && let Some((devices, processes)) = collect_nvidia_gpu_runtime(provider)
+pub async fn collect_gpu_runtime_info(provider: &dyn CommandProvider) -> GpuRuntimeInfo {
+    if command_exists(provider, "nvidia-smi").await
+        && let Some((devices, processes)) = collect_nvidia_gpu_runtime(provider).await
     {
         return GpuRuntimeInfo {
             backend: "nvidia-smi".into(),
@@ -154,8 +154,8 @@ pub fn collect_gpu_runtime_info(provider: &dyn CommandProvider) -> GpuRuntimeInf
         };
     }
 
-    if command_exists(provider, "rocm-smi")
-        && let Some(devices) = collect_rocm_gpu_runtime(provider)
+    if command_exists(provider, "rocm-smi").await
+        && let Some(devices) = collect_rocm_gpu_runtime(provider).await
         && !devices.is_empty()
     {
         return GpuRuntimeInfo {
@@ -278,10 +278,10 @@ fn cpu_cache() -> Option<String> {
     })
 }
 
-fn collect_temperatures(provider: &dyn CommandProvider) -> Vec<String> {
+async fn collect_temperatures(provider: &dyn CommandProvider) -> Vec<String> {
     let mut rows = Vec::new();
-    if command_exists(provider, "sensors")
-        && let Ok(output) = provider.run("sensors", &[])
+    if command_exists(provider, "sensors").await
+        && let Ok(output) = provider.run("sensors", &[]).await
         && output.success
     {
         for line in output.stdout.lines() {
@@ -326,12 +326,12 @@ fn collect_temperatures(provider: &dyn CommandProvider) -> Vec<String> {
     rows
 }
 
-fn collect_gpu_info(provider: &dyn CommandProvider) -> Vec<String> {
-    if command_exists(provider, "nvidia-smi")
+async fn collect_gpu_info(provider: &dyn CommandProvider) -> Vec<String> {
+    if command_exists(provider, "nvidia-smi").await
         && let Ok(output) = provider.run("nvidia-smi", &[
                 "--query-gpu=name,temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw",
                 "--format=csv,noheader,nounits",
-            ])
+            ]).await
         && output.success
     {
         let mut rows = Vec::new();
@@ -349,7 +349,7 @@ fn collect_gpu_info(provider: &dyn CommandProvider) -> Vec<String> {
         return rows;
     }
 
-    if command_exists(provider, "rocm-smi")
+    if command_exists(provider, "rocm-smi").await
         && let Ok(output) = provider.run(
             "rocm-smi",
             &[
@@ -358,7 +358,7 @@ fn collect_gpu_info(provider: &dyn CommandProvider) -> Vec<String> {
                 "--showuse",
                 "--showpower",
             ],
-        )
+        ).await
         && output.success
     {
         return output
@@ -370,8 +370,8 @@ fn collect_gpu_info(provider: &dyn CommandProvider) -> Vec<String> {
             .collect();
     }
 
-    if command_exists(provider, "lspci")
-        && let Ok(output) = provider.run("lspci", &[])
+    if command_exists(provider, "lspci").await
+        && let Ok(output) = provider.run("lspci", &[]).await
         && output.success
     {
         let rows: Vec<String> = output
@@ -389,13 +389,13 @@ fn collect_gpu_info(provider: &dyn CommandProvider) -> Vec<String> {
     Vec::new()
 }
 
-fn collect_nvidia_gpu_runtime(
+async fn collect_nvidia_gpu_runtime(
     provider: &dyn CommandProvider,
 ) -> Option<(Vec<GpuRuntimeDevice>, Vec<GpuProcessRow>)> {
     let devices_output = provider.run("nvidia-smi", &[
             "--query-gpu=index,uuid,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,fan.speed",
             "--format=csv,noheader,nounits",
-        ])
+        ]).await
         .ok()?;
     if !devices_output.success {
         return None;
@@ -435,7 +435,7 @@ fn collect_nvidia_gpu_runtime(
                 "--query-compute-apps=gpu_uuid,pid,process_name,used_gpu_memory",
                 "--format=csv,noheader,nounits",
             ],
-        )
+        ).await
         .ok();
     let mut processes = Vec::new();
     if let Some(output) = proc_output
@@ -460,15 +460,15 @@ fn collect_nvidia_gpu_runtime(
         }
     }
     if processes.is_empty() {
-        processes.extend(collect_nvidia_pmon_processes(provider));
+        processes.extend(collect_nvidia_pmon_processes(provider).await);
     }
     processes.sort_by_key(|row| Reverse(row.used_memory_mib.unwrap_or(0)));
 
     Some((devices, processes))
 }
 
-fn collect_nvidia_pmon_processes(provider: &dyn CommandProvider) -> Vec<GpuProcessRow> {
-    let output = provider.run("nvidia-smi", &["pmon", "-c", "1"]);
+async fn collect_nvidia_pmon_processes(provider: &dyn CommandProvider) -> Vec<GpuProcessRow> {
+    let output = provider.run("nvidia-smi", &["pmon", "-c", "1"]).await;
     let Ok(output) = output else {
         return Vec::new();
     };
@@ -551,11 +551,11 @@ fn collect_battery_info() -> Vec<String> {
     rows
 }
 
-fn collect_logged_in_users(provider: &dyn CommandProvider) -> Vec<String> {
-    if !command_exists(provider, "who") {
+async fn collect_logged_in_users(provider: &dyn CommandProvider) -> Vec<String> {
+    if !command_exists(provider, "who").await {
         return Vec::new();
     }
-    let Ok(output) = provider.run("who", &[]) else {
+    let Ok(output) = provider.run("who", &[]).await else {
         return Vec::new();
     };
     if !output.success {
@@ -569,11 +569,11 @@ fn collect_logged_in_users(provider: &dyn CommandProvider) -> Vec<String> {
         .collect()
 }
 
-fn collect_login_history(provider: &dyn CommandProvider) -> Vec<String> {
-    if !command_exists(provider, "last") {
+async fn collect_login_history(provider: &dyn CommandProvider) -> Vec<String> {
+    if !command_exists(provider, "last").await {
         return Vec::new();
     }
-    let Ok(output) = provider.run("last", &["-n", "6"]) else {
+    let Ok(output) = provider.run("last", &["-n", "6"]).await else {
         return Vec::new();
     };
     if !output.success {
@@ -588,10 +588,10 @@ fn collect_login_history(provider: &dyn CommandProvider) -> Vec<String> {
         .collect()
 }
 
-fn collect_ssh_sessions(provider: &dyn CommandProvider) -> Vec<String> {
+async fn collect_ssh_sessions(provider: &dyn CommandProvider) -> Vec<String> {
     let mut rows = Vec::new();
-    if command_exists(provider, "ss")
-        && let Ok(output) = provider.run("ss", &["-tnp"])
+    if command_exists(provider, "ss").await
+        && let Ok(output) = provider.run("ss", &["-tnp"]).await
         && output.success
     {
         rows.extend(
@@ -605,8 +605,8 @@ fn collect_ssh_sessions(provider: &dyn CommandProvider) -> Vec<String> {
     }
 
     if rows.is_empty()
-        && command_exists(provider, "who")
-        && let Ok(output) = provider.run("who", &[])
+        && command_exists(provider, "who").await
+        && let Ok(output) = provider.run("who", &[]).await
         && output.success
     {
         rows.extend(
@@ -622,11 +622,11 @@ fn collect_ssh_sessions(provider: &dyn CommandProvider) -> Vec<String> {
     rows
 }
 
-fn collect_failed_logins(provider: &dyn CommandProvider) -> Vec<String> {
+async fn collect_failed_logins(provider: &dyn CommandProvider) -> Vec<String> {
     let mut rows = Vec::new();
-    if command_exists(provider, "journalctl")
+    if command_exists(provider, "journalctl").await
         && let Ok(output) =
-            provider.run("journalctl", &["-n", "250", "--no-pager", "--output=short"])
+            provider.run("journalctl", &["-n", "250", "--no-pager", "--output=short"]).await
         && output.success
     {
         rows.extend(
@@ -671,9 +671,9 @@ fn collect_failed_logins(provider: &dyn CommandProvider) -> Vec<String> {
     rows
 }
 
-fn collect_firewall_status(provider: &dyn CommandProvider) -> Vec<String> {
-    if command_exists(provider, "ufw")
-        && let Ok(output) = provider.run("ufw", &["status"])
+async fn collect_firewall_status(provider: &dyn CommandProvider) -> Vec<String> {
+    if command_exists(provider, "ufw").await
+        && let Ok(output) = provider.run("ufw", &["status"]).await
         && output.success
     {
         return output
@@ -684,12 +684,12 @@ fn collect_firewall_status(provider: &dyn CommandProvider) -> Vec<String> {
             .collect();
     }
 
-    if command_exists(provider, "firewall-cmd")
-        && let Ok(state) = provider.run("firewall-cmd", &["--state"])
+    if command_exists(provider, "firewall-cmd").await
+        && let Ok(state) = provider.run("firewall-cmd", &["--state"]).await
         && state.success
     {
         let mut rows = vec![format!("firewalld: {}", state.stdout.trim())];
-        if let Ok(zones) = provider.run("firewall-cmd", &["--get-active-zones"])
+        if let Ok(zones) = provider.run("firewall-cmd", &["--get-active-zones"]).await
             && zones.success
         {
             rows.extend(
@@ -703,8 +703,8 @@ fn collect_firewall_status(provider: &dyn CommandProvider) -> Vec<String> {
         return rows;
     }
 
-    if command_exists(provider, "iptables")
-        && let Ok(output) = provider.run("iptables", &["-L", "INPUT", "-n"])
+    if command_exists(provider, "iptables").await
+        && let Ok(output) = provider.run("iptables", &["-L", "INPUT", "-n"]).await
         && output.success
     {
         return output
@@ -718,7 +718,7 @@ fn collect_firewall_status(provider: &dyn CommandProvider) -> Vec<String> {
     Vec::new()
 }
 
-fn collect_security_modules(provider: &dyn CommandProvider) -> Vec<String> {
+async fn collect_security_modules(provider: &dyn CommandProvider) -> Vec<String> {
     let mut rows = Vec::new();
 
     let selinux = if let Ok(value) = fs::read_to_string("/sys/fs/selinux/enforce") {
@@ -728,9 +728,10 @@ fn collect_security_modules(provider: &dyn CommandProvider) -> Vec<String> {
             "permissive"
         };
         Some(format!("SELinux: {mode}"))
-    } else if command_exists(provider, "getenforce") {
+    } else if command_exists(provider, "getenforce").await {
         provider
             .run("getenforce", &[])
+            .await
             .ok()
             .filter(|output| output.success)
             .map(|output| format!("SELinux: {}", output.stdout.trim()))
@@ -750,9 +751,10 @@ fn collect_security_modules(provider: &dyn CommandProvider) -> Vec<String> {
         } else {
             "AppArmor: disabled".into()
         }
-    } else if command_exists(provider, "aa-status") {
+    } else if command_exists(provider, "aa-status").await {
         provider
             .run("aa-status", &[])
+            .await
             .ok()
             .filter(|output| output.success)
             .and_then(|output| {
@@ -771,9 +773,10 @@ fn collect_security_modules(provider: &dyn CommandProvider) -> Vec<String> {
     rows
 }
 
-fn command_exists(provider: &dyn CommandProvider, binary: &str) -> bool {
+async fn command_exists(provider: &dyn CommandProvider, binary: &str) -> bool {
     provider
         .run("which", &[binary])
+        .await
         .is_ok_and(|output| output.success)
 }
 
@@ -886,13 +889,13 @@ fn parse_optional_f64(value: &str) -> Option<f64> {
 ///
 /// Attempts JSON mode first (ROCm 5+), falls back to individual `--show*` flags.
 /// Returns `None` only when rocm-smi produces no usable output at all.
-fn collect_rocm_gpu_runtime(provider: &dyn CommandProvider) -> Option<Vec<GpuRuntimeDevice>> {
+async fn collect_rocm_gpu_runtime(provider: &dyn CommandProvider) -> Option<Vec<GpuRuntimeDevice>> {
     // --- Strategy 1: rocm-smi --json (ROCm ≥ 5.0) ---
-    if let Some(devices) = collect_rocm_json(provider) {
+    if let Some(devices) = collect_rocm_json(provider).await {
         return Some(devices);
     }
     // --- Strategy 2: rocm-smi individual flags (older ROCm / plain text) ---
-    collect_rocm_plain_text(provider)
+    collect_rocm_plain_text(provider).await
 }
 
 /// Parse `rocm-smi --json` output.
@@ -912,7 +915,7 @@ fn collect_rocm_gpu_runtime(provider: &dyn CommandProvider) -> Option<Vec<GpuRun
 ///   "card1": { ... }
 /// }
 /// ```
-fn collect_rocm_json(provider: &dyn CommandProvider) -> Option<Vec<GpuRuntimeDevice>> {
+async fn collect_rocm_json(provider: &dyn CommandProvider) -> Option<Vec<GpuRuntimeDevice>> {
     let output = provider
         .run(
             "rocm-smi",
@@ -926,7 +929,7 @@ fn collect_rocm_json(provider: &dyn CommandProvider) -> Option<Vec<GpuRuntimeDev
                 "--showfan",
                 "--json",
             ],
-        )
+        ).await
         .ok()?;
     if !output.success {
         return None;
@@ -1063,7 +1066,7 @@ fn find_matching_brace(text: &str) -> Option<usize> {
 /// GPU  Temp   AvgPwr  SCLK     MCLK     Fan     Perf  PwrCap  VRAM%  GPU%
 /// 0    67.0c  210.0W  1900Mhz  1249Mhz  55.0%   auto  300.0W  16%    42%
 /// ```
-fn collect_rocm_plain_text(provider: &dyn CommandProvider) -> Option<Vec<GpuRuntimeDevice>> {
+async fn collect_rocm_plain_text(provider: &dyn CommandProvider) -> Option<Vec<GpuRuntimeDevice>> {
     // Use the concise output (always available, no flags needed in old versions)
     let output = provider
         .run(
@@ -1075,7 +1078,7 @@ fn collect_rocm_plain_text(provider: &dyn CommandProvider) -> Option<Vec<GpuRunt
                 "--showpower",
                 "--showfan",
             ],
-        )
+        ).await
         .ok()?;
     if !output.success {
         return None;

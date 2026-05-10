@@ -64,7 +64,7 @@ pub struct Snapshot {
 }
 
 /// Collect a full system snapshot for display.
-pub fn collect_snapshot(
+pub async fn collect_snapshot(
     sys: &mut System,
     provider: &dyn CommandProvider,
     _service_state: ServiceState,
@@ -80,7 +80,7 @@ pub fn collect_snapshot(
         || filter.active_tab == crate::app::Tab::Disk
         || filter.active_tab == crate::app::Tab::Overview;
     let disks = if should_collect_disks {
-        storage::collect_disks(provider)
+        storage::collect_disks(provider).await
     } else {
         previous.map(|p| p.disks.clone()).unwrap_or_default()
     };
@@ -102,14 +102,14 @@ pub fn collect_snapshot(
     let should_collect_hardware =
         filter.slow_lane || filter.active_tab == crate::app::Tab::Hardware;
     let hardware = if should_collect_hardware {
-        host::collect_hardware_info(provider)
+        host::collect_hardware_info(provider).await
     } else {
         previous.map(|p| p.hardware.clone()).unwrap_or_default()
     };
 
     let should_collect_gpu = filter.medium_lane || filter.active_tab == crate::app::Tab::Gpu;
     let gpu_runtime = if should_collect_gpu {
-        host::collect_gpu_runtime_info(provider)
+        host::collect_gpu_runtime_info(provider).await
     } else {
         previous.map(|p| p.gpu_runtime.clone()).unwrap_or_default()
     };

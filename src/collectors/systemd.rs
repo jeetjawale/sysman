@@ -44,7 +44,7 @@ pub struct ServiceFailureDetails {
 }
 
 /// Collect systemd services filtered by `state`.
-pub fn collect_services(
+pub async fn collect_services(
     provider: &dyn CommandProvider,
     state: ServiceState,
     limit: usize,
@@ -60,7 +60,7 @@ pub fn collect_services(
             "--no-legend",
             "--no-pager",
         ],
-    )?;
+    ).await?;
 
     let services = lines
         .lines()
@@ -76,13 +76,13 @@ pub fn collect_services(
     Ok(services)
 }
 
-pub fn count_service_states(provider: &dyn CommandProvider) -> Result<ServiceStateCounts> {
+pub async fn count_service_states(provider: &dyn CommandProvider) -> Result<ServiceStateCounts> {
     Ok(ServiceStateCounts {
-        running: count_services_by_state(provider, "running")?,
-        failed: count_services_by_state(provider, "failed")?,
-        inactive: count_services_by_state(provider, "inactive")?,
-        activating: count_services_by_state(provider, "activating")?,
-        deactivating: count_services_by_state(provider, "deactivating")?,
+        running: count_services_by_state(provider, "running").await?,
+        failed: count_services_by_state(provider, "failed").await?,
+        inactive: count_services_by_state(provider, "inactive").await?,
+        activating: count_services_by_state(provider, "activating").await?,
+        deactivating: count_services_by_state(provider, "deactivating").await?,
     })
 }
 
@@ -95,8 +95,8 @@ pub fn ensure_linux_systemd() -> Result<()> {
 }
 
 /// Run a systemctl command and return stdout as a string.
-pub fn run_systemctl(provider: &dyn CommandProvider, args: &[&str]) -> Result<String> {
-    let output = provider.run("systemctl", args).map_err(|e| {
+pub async fn run_systemctl(provider: &dyn CommandProvider, args: &[&str]) -> Result<String> {
+    let output = provider.run("systemctl", args).await.map_err(|e| {
         anyhow!(
             "failed to invoke systemctl with args: {}: {}",
             args.join(" "),
@@ -121,7 +121,7 @@ pub fn run_systemctl(provider: &dyn CommandProvider, args: &[&str]) -> Result<St
 }
 
 /// Collect recent journal lines for a service.
-pub fn collect_service_logs(
+pub async fn collect_service_logs(
     provider: &dyn CommandProvider,
     service: &str,
     lines: usize,
@@ -139,6 +139,7 @@ pub fn collect_service_logs(
                 "--output=short",
             ],
         )
+        .await
         .map_err(|e| anyhow!("failed to invoke journalctl for service {service}: {e}"))?;
 
     if output.success {
@@ -157,7 +158,7 @@ pub fn collect_service_logs(
     }
 }
 
-pub fn collect_service_failure_details(
+pub async fn collect_service_failure_details(
     provider: &dyn CommandProvider,
     service: &str,
 ) -> Result<ServiceFailureDetails> {
@@ -171,7 +172,7 @@ pub fn collect_service_failure_details(
             "--no-pager",
             "--property=Result,ExecMainStatus,ExecMainCode,StatusText,ActiveState,SubState,UnitFileState,MainPID,TasksCurrent,MemoryCurrent,NRestarts",
         ],
-    )?;
+    ).await?;
 
     let mut details = ServiceFailureDetails::default();
     for line in output.lines() {
@@ -214,6 +215,7 @@ pub fn collect_service_failure_details(
                 "--priority=0..3",
             ],
         )
+        .await
         .map_err(|e| anyhow!("failed to invoke journalctl for service {service}: {e}"))?;
 
     if reason_output.success {
@@ -248,7 +250,7 @@ fn count_nonempty_lines(text: &str) -> usize {
     text.lines().filter(|line| !line.trim().is_empty()).count()
 }
 
-fn count_services_by_state(provider: &dyn CommandProvider, state: &str) -> Result<usize> {
+async fn count_services_by_state(provider: &dyn CommandProvider, state: &str) -> Result<usize> {
     let output = run_systemctl(
         provider,
         &[
@@ -260,7 +262,7 @@ fn count_services_by_state(provider: &dyn CommandProvider, state: &str) -> Resul
             "--no-legend",
             "--no-pager",
         ],
-    )?;
+    ).await?;
     Ok(count_nonempty_lines(&output))
 }
 
@@ -287,8 +289,8 @@ impl crate::collectors::Collector for SystemdCollector {
         provider: &dyn crate::collectors::CommandProvider,
         _previous: Option<&crate::collectors::Snapshot>,
     ) -> Result<crate::collectors::CollectorOutput, crate::collectors::CollectorError> {
-        let rows_res = collect_services(provider, crate::cli::ServiceState::Running, 50);
-        let counts_res = count_service_states(provider);
+        let rows_res = collect_services(provider, crate::cli::ServiceState::Running, 50).await;
+        let counts_res = count_service_states(provider).await;
 
         let error = if let Err(ref e) = rows_res {
             Some(e.to_string())
