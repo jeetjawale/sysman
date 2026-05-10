@@ -34,7 +34,7 @@ pub struct CollectionFilter {
 }
 
 /// Complete system snapshot for TUI display.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Snapshot {
     pub host: String,
     pub os: String,
