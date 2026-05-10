@@ -22,7 +22,6 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::Networks;
 
@@ -40,8 +39,11 @@ pub async fn run() -> Result<()> {
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
-    let result = run_app(&mut terminal).await;
+    let mut app = App::new();
+    let shutdown_token = app.shutdown_token.clone();
+    let result = run_app(&mut terminal, &mut app).await;
 
+    shutdown_token.cancel();
     disable_raw_mode()?;
     execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
     terminal.show_cursor()?;
@@ -49,8 +51,10 @@ pub async fn run() -> Result<()> {
     result
 }
 
-async fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<()> {
-    let mut app = App::new();
+async fn run_app(
+    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    app: &mut App,
+) -> Result<()> {
     app.refresh().await;
 
     loop {
@@ -302,6 +306,7 @@ pub(crate) struct App {
     pub scheduler_tx:
         Option<tokio::sync::mpsc::UnboundedSender<crate::collectors::scheduler::ConfigCommand>>,
     pub provider: Arc<dyn CommandProvider>,
+    pub shutdown_token: tokio_util::sync::CancellationToken,
 }
 
 impl App {
@@ -327,8 +332,11 @@ impl App {
         scheduler.add_collector(Arc::new(crate::collectors::containers::ContainersCollector));
         scheduler.add_collector(Arc::new(crate::collectors::systemd::SystemdCollector));
 
+        let shutdown_token = tokio_util::sync::CancellationToken::new();
+        let scheduler_shutdown_token = shutdown_token.clone();
+
         tokio::spawn(async move {
-            scheduler.start().await;
+            scheduler.start(scheduler_shutdown_token).await;
         });
 
         Self {
@@ -428,6 +436,7 @@ impl App {
             scheduler_rx: Some(rx),
             scheduler_tx: Some(tx),
             provider,
+            shutdown_token,
         }
     }
 

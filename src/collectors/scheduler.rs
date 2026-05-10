@@ -48,7 +48,7 @@ impl Scheduler {
         self.collectors.insert(id, collector);
     }
 
-    pub async fn start(mut self) {
+    pub async fn start(mut self, shutdown_token: CancellationToken) {
         let visibility_rx = self.visibility_tx.subscribe();
 
         // Initial spawn of all collectors
@@ -57,29 +57,41 @@ impl Scheduler {
             self.spawn_collector(&id, visibility_rx.clone());
         }
 
-        while let Some(cmd) = self.command_rx.recv().await {
-            match cmd {
-                ConfigCommand::ReloadPlugins(enabled_ids) => {
-                    // 1. Stop tasks that are no longer enabled
-                    let active_ids: Vec<String> = self.active_tasks.keys().cloned().collect();
-                    for id in active_ids {
-                        if !enabled_ids.contains(&id) {
-                            if let Some(token) = self.active_tasks.remove(&id) {
-                                token.cancel();
+        loop {
+            tokio::select! {
+                _ = shutdown_token.cancelled() => {
+                    // Cancel all active tasks
+                    for (_, token) in self.active_tasks.drain() {
+                        token.cancel();
+                    }
+                    break;
+                }
+                cmd = self.command_rx.recv() => {
+                    let Some(cmd) = cmd else { break; };
+                    match cmd {
+                        ConfigCommand::ReloadPlugins(enabled_ids) => {
+                            // Stop tasks that are no longer enabled
+                            let active_ids: Vec<String> = self.active_tasks.keys().cloned().collect();
+                            for id in active_ids {
+                                if !enabled_ids.contains(&id) {
+                                    if let Some(token) = self.active_tasks.remove(&id) {
+                                        token.cancel();
+                                    }
+                                }
+                            }
+
+                            // Start tasks that are now enabled but not running
+                            for id in enabled_ids {
+                                if !self.active_tasks.contains_key(&id) && self.collectors.contains_key(&id)
+                                {
+                                    self.spawn_collector(&id, visibility_rx.clone());
+                                }
                             }
                         }
-                    }
-
-                    // 2. Start tasks that are now enabled but not running
-                    for id in enabled_ids {
-                        if !self.active_tasks.contains_key(&id) && self.collectors.contains_key(&id)
-                        {
-                            self.spawn_collector(&id, visibility_rx.clone());
+                        ConfigCommand::UpdateVisibility(tab) => {
+                            let _ = self.visibility_tx.send(tab);
                         }
                     }
-                }
-                ConfigCommand::UpdateVisibility(tab) => {
-                    let _ = self.visibility_tx.send(tab);
                 }
             }
         }
