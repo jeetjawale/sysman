@@ -1,5 +1,5 @@
-# Phase 4: Adaptive Polling Tasks
+# Payload Diffing Tasks
 
-- [x] **Task 1: Visibility Signals & Trait Update**
-- [ ] **Task 2: Adaptive Scheduler Loop**
-- [ ] **Task 3: UI Integration**
+- [x] **Task 1: Foundation (Optional Payload)**
+- [ ] **Task 2: Port Containers to Diffing**
+- [ ] **Task 3: Port Systemd to Diffing**

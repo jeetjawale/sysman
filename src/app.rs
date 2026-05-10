@@ -451,27 +451,27 @@ impl App {
                     self.collector_errors.remove(output.collector_id);
                 }
 
-                match output.collector_id {
-                    "containers" => {
-                        if let Some(rows) = output
-                            .payload
-                            .downcast_ref::<Vec<crate::collectors::containers::ContainerRow>>()
-                            && let Some(ref mut snapshot) = self.snapshot
-                        {
-                            snapshot.containers = rows.clone();
+                if let Some(payload) = output.payload {
+                    match output.collector_id {
+                        "containers" => {
+                            if let Some(rows) = payload
+                                .downcast_ref::<Vec<crate::collectors::containers::ContainerRow>>()
+                                && let Some(ref mut snapshot) = self.snapshot
+                            {
+                                snapshot.containers = rows.clone();
+                            }
                         }
-                    }
-                    "systemd" => {
-                        if let Some(payload) = output
-                            .payload
-                            .downcast_ref::<crate::collectors::systemd::SystemdPayload>(
-                        ) && let Some(ref mut snapshot) = self.snapshot
-                        {
-                            snapshot.services = payload.rows.clone();
-                            snapshot.service_state_counts = payload.counts;
+                        "systemd" => {
+                            if let Some(payload) = payload
+                                .downcast_ref::<crate::collectors::systemd::SystemdPayload>()
+                                && let Some(ref mut snapshot) = self.snapshot
+                            {
+                                snapshot.services = payload.rows.clone();
+                                snapshot.service_state_counts = payload.counts;
+                            }
                         }
+                        _ => {}
                     }
-                    _ => {}
                 }
             }
         }

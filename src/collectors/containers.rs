@@ -43,7 +43,7 @@ impl crate::collectors::Collector for ContainersCollector {
 
         Ok(crate::collectors::CollectorOutput {
             collector_id: "containers",
-            payload: Box::new(rows),
+            payload: Some(Box::new(rows)),
             error,
         })
     }

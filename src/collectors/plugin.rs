@@ -22,7 +22,7 @@ pub struct CollectorMeta {
 
 pub struct CollectorOutput {
     pub collector_id: &'static str,
-    pub payload: Box<dyn Any + Send + Sync>,
+    pub payload: Option<Box<dyn Any + Send + Sync>>, // None = NoChange
     pub error: Option<String>,
 }
 
