@@ -302,10 +302,10 @@ impl crate::collectors::Collector for SystemdCollector {
 
         Ok(crate::collectors::CollectorOutput {
             collector_id: "systemd",
-            payload: Box::new(SystemdPayload {
+            payload: Some(Box::new(SystemdPayload {
                 rows: rows_res.unwrap_or_default(),
                 counts: counts_res.ok(),
-            }),
+            })),
             error,
         })
     }

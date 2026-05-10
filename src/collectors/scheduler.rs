@@ -143,7 +143,7 @@ impl Scheduler {
                                 // Send error output so UI can display it
                                 let _ = tx.send(CollectorOutput {
                                     collector_id: meta.id,
-                                    payload: Box::new(()), // Empty payload on error
+                                    payload: None, // Empty payload on error
                                     error: Some(e.to_string()),
                                 });
                             }
