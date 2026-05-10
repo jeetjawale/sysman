@@ -16,6 +16,6 @@ pub async fn run() -> Result<()> {
     let cli = cli::Cli::parse();
     match cli.command {
         None | Some(Command::Tui) => app::run().await,
-        Some(command) => commands::execute(command),
+        Some(command) => commands::execute(command).await,
     }
 }

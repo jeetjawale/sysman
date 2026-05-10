@@ -3,7 +3,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 
 impl App {
     /// Handle a key press. Returns `true` if the app should quit.
-    pub(crate) fn handle_key(&mut self, key: KeyEvent) -> bool {
+    pub(crate) async fn handle_key(&mut self, key: KeyEvent) -> bool {
         if self.logs_regex_input {
             match key.code {
                 KeyCode::Esc => {
@@ -30,7 +30,7 @@ impl App {
                 }
                 KeyCode::Enter => {
                     self.network_tool_input = false;
-                    self.run_network_tools();
+                    self.run_network_tools().await;
                     self.network_tool_value.clear();
                 }
                 KeyCode::Backspace => {
@@ -50,7 +50,7 @@ impl App {
                 }
                 KeyCode::Enter => {
                     self.pin_input = false;
-                    self.apply_pin_selected();
+                    self.apply_pin_selected().await;
                     self.pin_core_value.clear();
                 }
                 KeyCode::Backspace => {
@@ -72,7 +72,7 @@ impl App {
                 }
                 KeyCode::Enter => {
                     self.renice_input = false;
-                    self.apply_renice_selected();
+                    self.apply_renice_selected().await;
                     self.renice_value.clear();
                 }
                 KeyCode::Backspace => {
@@ -206,77 +206,77 @@ impl App {
 
             // Tab navigation
             KeyCode::Left | KeyCode::Char('h') => {
-                self.previous_tab();
+                self.previous_tab().await;
                 false
             }
             KeyCode::Right | KeyCode::Char('l') => {
-                self.next_tab();
+                self.next_tab().await;
                 false
             }
             KeyCode::Tab => {
-                self.next_tab();
+                self.next_tab().await;
                 false
             }
             KeyCode::BackTab => {
-                self.previous_tab();
+                self.previous_tab().await;
                 false
             }
             KeyCode::Char('1') => {
-                self.set_tab(Tab::Overview);
+                self.set_tab(Tab::Overview).await;
                 false
             }
             KeyCode::Char('2') => {
-                self.set_tab(Tab::Cpu);
+                self.set_tab(Tab::Cpu).await;
                 false
             }
             KeyCode::Char('3') => {
-                self.set_tab(Tab::Memory);
+                self.set_tab(Tab::Memory).await;
                 false
             }
             KeyCode::Char('4') => {
-                self.set_tab(Tab::Processes);
+                self.set_tab(Tab::Processes).await;
                 false
             }
             KeyCode::Char('5') => {
-                self.set_tab(Tab::Network);
+                self.set_tab(Tab::Network).await;
                 false
             }
             KeyCode::Char('6') => {
-                self.set_tab(Tab::Disk);
+                self.set_tab(Tab::Disk).await;
                 false
             }
             KeyCode::Char('7') => {
-                self.set_tab(Tab::Gpu);
+                self.set_tab(Tab::Gpu).await;
                 false
             }
             KeyCode::Char('8') => {
-                self.set_tab(Tab::Services);
+                self.set_tab(Tab::Services).await;
                 false
             }
             KeyCode::Char('C') => {
-                self.set_tab(Tab::Containers);
+                self.set_tab(Tab::Containers).await;
                 false
             }
             KeyCode::Char('9') => {
-                self.set_tab(Tab::Logs);
+                self.set_tab(Tab::Logs).await;
                 false
             }
             KeyCode::Char('0') => {
-                self.set_tab(Tab::Hardware);
+                self.set_tab(Tab::Hardware).await;
                 false
             }
             KeyCode::Char('?') => {
-                self.set_tab(Tab::Help);
+                self.set_tab(Tab::Help).await;
                 false
             }
 
             // Scrolling
             KeyCode::Down | KeyCode::Char('j') => {
-                self.scroll_down();
+                self.scroll_down().await;
                 false
             }
             KeyCode::Up => {
-                self.scroll_up();
+                self.scroll_up().await;
                 false
             }
 
@@ -310,9 +310,9 @@ impl App {
             KeyCode::Char('s') => {
                 if self.active_tab == Tab::Processes {
                     self.cycle_process_sort();
-                    self.refresh();
+                    self.refresh().await;
                 } else if self.active_tab == Tab::Services {
-                    self.cycle_service_state_filter();
+                    self.cycle_service_state_filter().await;
                 } else {
                     self.settings_open = true;
                     self.settings_state = Some(crate::app::SettingsState {
@@ -324,7 +324,7 @@ impl App {
             }
             KeyCode::Char('p') => {
                 if self.active_tab == Tab::Processes {
-                    self.cycle_process_view();
+                    self.cycle_process_view().await;
                 }
                 false
             }
@@ -332,25 +332,25 @@ impl App {
             // Process actions
             KeyCode::Char('k') => {
                 if self.active_tab == Tab::Processes {
-                    self.kill_selected_process(false);
+                    self.kill_selected_process(false).await;
                 } else if self.active_tab == Tab::Network {
-                    self.kill_selected_connection();
+                    self.kill_selected_connection().await;
                 } else {
-                    self.scroll_up();
+                    self.scroll_up().await;
                 }
                 false
             }
             KeyCode::Char('K') | KeyCode::Char('z') => {
                 if self.active_tab == Tab::Processes {
-                    self.kill_selected_process(true);
+                    self.kill_selected_process(true).await;
                 }
                 false
             }
             KeyCode::Char('x') => {
                 if self.active_tab == Tab::Processes {
-                    self.kill_selected_process(false);
+                    self.kill_selected_process(false).await;
                 } else if self.active_tab == Tab::Network {
-                    self.kill_selected_connection();
+                    self.kill_selected_connection().await;
                 }
                 false
             }
@@ -361,12 +361,12 @@ impl App {
                     self.renice_input = true;
                     self.renice_value.clear();
                 } else {
-                    self.refresh();
+                    self.refresh().await;
                 }
                 false
             }
             KeyCode::F(5) | KeyCode::Char('R') => {
-                self.refresh();
+                self.refresh().await;
                 false
             }
             KeyCode::Char('n') => {
@@ -417,40 +417,40 @@ impl App {
             }
             KeyCode::Char('o') => {
                 if self.active_tab == Tab::Services {
-                    self.act_on_selected_service("restart");
+                    self.act_on_selected_service("restart").await;
                 } else if self.active_tab == Tab::Logs {
                     self.cycle_logs_source_filter();
                 } else if self.active_tab == Tab::Containers {
-                    self.act_on_selected_container("restart");
+                    self.act_on_selected_container("restart").await;
                 }
                 false
             }
             KeyCode::Char('u') => {
                 if self.active_tab == Tab::Containers {
-                    self.act_on_selected_container("start");
+                    self.act_on_selected_container("start").await;
                 } else if self.active_tab == Tab::Services {
-                    self.act_on_selected_service("start");
+                    self.act_on_selected_service("start").await;
                 }
                 false
             }
             KeyCode::Char('i') => {
                 if self.active_tab == Tab::Containers {
-                    self.act_on_selected_container("stop");
+                    self.act_on_selected_container("stop").await;
                 } else if self.active_tab == Tab::Services {
-                    self.act_on_selected_service("stop");
+                    self.act_on_selected_service("stop").await;
                 }
                 false
             }
             KeyCode::Enter => {
                 if self.active_tab == Tab::Containers {
                     self.container_view_logs = true;
-                    self.refresh_selected_container_logs();
+                    self.refresh_selected_container_logs().await;
                 }
                 false
             }
             KeyCode::Char('b') => {
                 if self.active_tab == Tab::Network {
-                    self.block_selected_remote_ip();
+                    self.block_selected_remote_ip().await;
                 }
                 false
             }
@@ -473,25 +473,25 @@ impl App {
 
             KeyCode::Char('e') => {
                 if self.active_tab == Tab::Services {
-                    self.act_on_selected_service("enable");
+                    self.act_on_selected_service("enable").await;
                 }
                 false
             }
             KeyCode::Char('d') => {
                 if self.active_tab == Tab::Services {
-                    self.act_on_selected_service("disable");
+                    self.act_on_selected_service("disable").await;
                 }
                 false
             }
             KeyCode::Char('w') => {
                 if self.active_tab == Tab::Services {
-                    self.act_on_selected_service("mask");
+                    self.act_on_selected_service("mask").await;
                 }
                 false
             }
             KeyCode::Char('W') => {
                 if self.active_tab == Tab::Services {
-                    self.act_on_selected_service("unmask");
+                    self.act_on_selected_service("unmask").await;
                 }
                 false
             }
@@ -499,7 +499,7 @@ impl App {
             // Vim-style jump
             KeyCode::Char('g') => {
                 if self.pending_g {
-                    self.scroll_top();
+                    self.scroll_top().await;
                     self.pending_g = false;
                 } else {
                     self.pending_g = true;
@@ -507,7 +507,7 @@ impl App {
                 false
             }
             KeyCode::Char('G') => {
-                self.scroll_bottom();
+                self.scroll_bottom().await;
                 self.pending_g = false;
                 false
             }

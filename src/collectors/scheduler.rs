@@ -1,6 +1,8 @@
 use crate::collectors::{Collector, CollectorOutput, RefreshStrategy, provider::CommandProvider};
+use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::{mpsc, watch};
+use tokio_util::sync::CancellationToken;
 
 pub enum ConfigCommand {
     ReloadPlugins(Vec<String>),
@@ -8,11 +10,12 @@ pub enum ConfigCommand {
 }
 
 pub struct Scheduler {
-    collectors: Vec<Box<dyn Collector>>,
+    collectors: HashMap<String, Arc<dyn Collector>>,
     provider: Arc<dyn CommandProvider>,
     output_tx: mpsc::UnboundedSender<CollectorOutput>,
     command_rx: mpsc::UnboundedReceiver<ConfigCommand>,
     visibility_tx: watch::Sender<String>,
+    active_tasks: HashMap<String, CancellationToken>,
 }
 
 impl Scheduler {
@@ -28,74 +31,129 @@ impl Scheduler {
         let (v_tx, _) = watch::channel("Overview".to_string());
         (
             Self {
-                collectors: Vec::new(),
+                collectors: HashMap::new(),
                 provider,
                 output_tx: tx,
                 command_rx: cmd_rx,
                 visibility_tx: v_tx,
+                active_tasks: HashMap::new(),
             },
             rx,
             cmd_tx,
         )
     }
 
-    pub fn add_collector(&mut self, collector: Box<dyn Collector>) {
-        self.collectors.push(collector);
+    pub fn add_collector(&mut self, collector: Arc<dyn Collector>) {
+        let id = collector.metadata().id.to_string();
+        self.collectors.insert(id, collector);
     }
 
-    pub async fn start(mut self) {
+    pub async fn start(mut self, shutdown_token: CancellationToken) {
         let visibility_rx = self.visibility_tx.subscribe();
 
-        for collector in self.collectors.drain(..) {
-            let tx = self.output_tx.clone();
-            let provider = Arc::clone(&self.provider);
-            let mut visibility_rx = visibility_rx.clone();
+        // Initial spawn of all collectors
+        let initial_ids: Vec<String> = self.collectors.keys().cloned().collect();
+        for id in initial_ids {
+            self.spawn_collector(&id, visibility_rx.clone());
+        }
 
-            tokio::spawn(async move {
-                let meta = collector.metadata();
-                let normal_interval = match meta.strategy {
-                    RefreshStrategy::Fixed(d) => d,
-                    RefreshStrategy::OnDemand => return,
-                };
+        loop {
+            tokio::select! {
+                _ = shutdown_token.cancelled() => {
+                    // Cancel all active tasks
+                    for (_, token) in self.active_tasks.drain() {
+                        token.cancel();
+                    }
+                    break;
+                }
+                cmd = self.command_rx.recv() => {
+                    let Some(cmd) = cmd else { break; };
+                    match cmd {
+                        ConfigCommand::ReloadPlugins(enabled_ids) => {
+                            // Stop tasks that are no longer enabled
+                            let active_ids: Vec<String> = self.active_tasks.keys().cloned().collect();
+                            for id in active_ids {
+                                if !enabled_ids.contains(&id) {
+                                    if let Some(token) = self.active_tasks.remove(&id) {
+                                        token.cancel();
+                                    }
+                                }
+                            }
 
-                loop {
-                    let active_tab = visibility_rx.borrow().clone();
-                    let is_visible = collector.is_visible(&active_tab);
-                    let interval = if is_visible {
-                        normal_interval
-                    } else {
-                        tokio::time::Duration::from_secs(30)
-                    };
-
-                    let mut timer = tokio::time::interval(interval);
-                    // First tick is immediate, so we skip it if we're just resetting the interval
-                    timer.tick().await;
-
-                    tokio::select! {
-                        _ = timer.tick() => {
-                            if let Ok(output) = collector.collect(provider.as_ref(), None).await {
-                                let _ = tx.send(output);
+                            // Start tasks that are now enabled but not running
+                            for id in enabled_ids {
+                                if !self.active_tasks.contains_key(&id) && self.collectors.contains_key(&id)
+                                {
+                                    self.spawn_collector(&id, visibility_rx.clone());
+                                }
                             }
                         }
-                        _ = visibility_rx.changed() => {
-                            // Restart loop with new interval
+                        ConfigCommand::UpdateVisibility(tab) => {
+                            let _ = self.visibility_tx.send(tab);
                         }
                     }
                 }
-            });
-        }
-
-        while let Some(cmd) = self.command_rx.recv().await {
-            match cmd {
-                ConfigCommand::ReloadPlugins(plugins) => {
-                    // For now, keep it simple as requested for Phase 3.
-                    // Real logic would stop existing collectors and start new ones.
-                    eprintln!("Scheduler: reloading plugins: {:?}", plugins);
-                }
-                ConfigCommand::UpdateVisibility(tab) => {
-                    let _ = self.visibility_tx.send(tab);
-                }
             }
         }
+    }
+
+    fn spawn_collector(&mut self, id: &str, visibility_rx: watch::Receiver<String>) {
+        let Some(collector) = self.collectors.get(id).cloned() else {
+            return;
+        };
+
+        let tx = self.output_tx.clone();
+        let provider = Arc::clone(&self.provider);
+        let mut visibility_rx = visibility_rx;
+        let token = CancellationToken::new();
+        let task_token = token.clone();
+
+        self.active_tasks.insert(id.to_string(), token);
+
+        tokio::spawn(async move {
+            let meta = collector.metadata();
+            let normal_interval = match meta.strategy {
+                RefreshStrategy::Fixed(d) => d,
+                RefreshStrategy::OnDemand => return,
+            };
+
+            loop {
+                let active_tab = visibility_rx.borrow().clone();
+                let is_visible = collector.is_visible(&active_tab);
+                let interval = if is_visible {
+                    normal_interval
+                } else {
+                    tokio::time::Duration::from_secs(30)
+                };
+
+                let mut timer = tokio::time::interval(interval);
+                timer.tick().await; // Skip first immediate tick
+
+                tokio::select! {
+                    _ = task_token.cancelled() => {
+                        break;
+                    }
+                    _ = timer.tick() => {
+                        let output = collector.collect(provider.as_ref(), None).await;
+                        match output {
+                            Ok(out) => {
+                                let _ = tx.send(out);
+                            }
+                            Err(e) => {
+                                // Send error output so UI can display it
+                                let _ = tx.send(CollectorOutput {
+                                    collector_id: meta.id,
+                                    payload: Box::new(()), // Empty payload on error
+                                    error: Some(e.to_string()),
+                                });
+                            }
+                        }
+                    }
+                    _ = visibility_rx.changed() => {
+                        // Restart loop with new interval
+                    }
+                }
+            }
+        });
     }
 }
