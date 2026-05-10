@@ -1,4 +1,4 @@
-use crate::collectors::{Collector, CollectorOutput, RefreshStrategy, provider::CommandProvider};
+use crate::collectors::{Collector, CollectorOutput, RefreshStrategy, provider::CommandProvider, Snapshot};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::{mpsc, watch};
@@ -70,7 +70,7 @@ impl Scheduler {
                     let Some(cmd) = cmd else { break; };
                     match cmd {
                         ConfigCommand::ReloadPlugins(enabled_ids) => {
-                            // Stop tasks that are no longer enabled
+                            // 1. Stop tasks that are no longer enabled
                             let active_ids: Vec<String> = self.active_tasks.keys().cloned().collect();
                             for id in active_ids {
                                 if !enabled_ids.contains(&id) {
@@ -80,7 +80,7 @@ impl Scheduler {
                                 }
                             }
 
-                            // Start tasks that are now enabled but not running
+                            // 2. Start tasks that are now enabled but not running
                             for id in enabled_ids {
                                 if !self.active_tasks.contains_key(&id) && self.collectors.contains_key(&id)
                                 {
@@ -117,6 +117,8 @@ impl Scheduler {
                 RefreshStrategy::OnDemand => return,
             };
 
+            let mut last_snapshot: Option<Snapshot> = None;
+
             loop {
                 let active_tab = visibility_rx.borrow().clone();
                 let is_visible = collector.is_visible(&active_tab);
@@ -134,16 +136,33 @@ impl Scheduler {
                         break;
                     }
                     _ = timer.tick() => {
-                        let output = collector.collect(provider.as_ref(), None).await;
+                        let output = collector.collect(provider.as_ref(), last_snapshot.as_ref()).await;
                         match output {
                             Ok(out) => {
+                                // Update local snapshot for next diff
+                                if let Some(ref payload) = out.payload {
+                                    if out.collector_id == "containers" {
+                                        if let Some(rows) = payload.downcast_ref::<Vec<crate::collectors::containers::ContainerRow>>() {
+                                            let mut s = last_snapshot.take().unwrap_or_else(Snapshot::default);
+                                            s.containers = rows.clone();
+                                            last_snapshot = Some(s);
+                                        }
+                                    } else if out.collector_id == "systemd" {
+                                        if let Some(p) = payload.downcast_ref::<crate::collectors::systemd::SystemdPayload>() {
+                                            let mut s = last_snapshot.take().unwrap_or_else(Snapshot::default);
+                                            s.services = p.rows.clone();
+                                            s.service_state_counts = p.counts;
+                                            last_snapshot = Some(s);
+                                        }
+                                    }
+                                }
                                 let _ = tx.send(out);
                             }
                             Err(e) => {
                                 // Send error output so UI can display it
                                 let _ = tx.send(CollectorOutput {
                                     collector_id: meta.id,
-                                    payload: None, // Empty payload on error
+                                    payload: None,
                                     error: Some(e.to_string()),
                                 });
                             }
