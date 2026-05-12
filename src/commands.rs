@@ -26,7 +26,8 @@ async fn print_summary() -> Result<()> {
         ..Default::default()
     };
     let snapshot =
-        collectors::collect_snapshot(&mut sys, &provider, ServiceState::Running, 10, filter, None).await?;
+        collectors::collect_snapshot(&mut sys, &provider, ServiceState::Running, 10, filter, None)
+            .await?;
 
     println!("System Summary");
     println!("==============");

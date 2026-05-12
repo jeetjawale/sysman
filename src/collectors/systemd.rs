@@ -61,7 +61,8 @@ pub async fn collect_services(
             "--no-legend",
             "--no-pager",
         ],
-    ).await?;
+    )
+    .await?;
 
     let services = lines
         .lines()
@@ -263,7 +264,8 @@ async fn count_services_by_state(provider: &dyn CommandProvider, state: &str) ->
             "--no-legend",
             "--no-pager",
         ],
-    ).await?;
+    )
+    .await?;
     Ok(count_nonempty_lines(&output))
 }
 

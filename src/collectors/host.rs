@@ -350,15 +350,17 @@ async fn collect_gpu_info(provider: &dyn CommandProvider) -> Vec<String> {
     }
 
     if command_exists(provider, "rocm-smi").await
-        && let Ok(output) = provider.run(
-            "rocm-smi",
-            &[
-                "--showproductname",
-                "--showtemp",
-                "--showuse",
-                "--showpower",
-            ],
-        ).await
+        && let Ok(output) = provider
+            .run(
+                "rocm-smi",
+                &[
+                    "--showproductname",
+                    "--showtemp",
+                    "--showuse",
+                    "--showpower",
+                ],
+            )
+            .await
         && output.success
     {
         return output
@@ -435,7 +437,8 @@ async fn collect_nvidia_gpu_runtime(
                 "--query-compute-apps=gpu_uuid,pid,process_name,used_gpu_memory",
                 "--format=csv,noheader,nounits",
             ],
-        ).await
+        )
+        .await
         .ok();
     let mut processes = Vec::new();
     if let Some(output) = proc_output
@@ -625,8 +628,9 @@ async fn collect_ssh_sessions(provider: &dyn CommandProvider) -> Vec<String> {
 async fn collect_failed_logins(provider: &dyn CommandProvider) -> Vec<String> {
     let mut rows = Vec::new();
     if command_exists(provider, "journalctl").await
-        && let Ok(output) =
-            provider.run("journalctl", &["-n", "250", "--no-pager", "--output=short"]).await
+        && let Ok(output) = provider
+            .run("journalctl", &["-n", "250", "--no-pager", "--output=short"])
+            .await
         && output.success
     {
         rows.extend(
@@ -929,7 +933,8 @@ async fn collect_rocm_json(provider: &dyn CommandProvider) -> Option<Vec<GpuRunt
                 "--showfan",
                 "--json",
             ],
-        ).await
+        )
+        .await
         .ok()?;
     if !output.success {
         return None;
@@ -1078,7 +1083,8 @@ async fn collect_rocm_plain_text(provider: &dyn CommandProvider) -> Option<Vec<G
                 "--showpower",
                 "--showfan",
             ],
-        ).await
+        )
+        .await
         .ok()?;
     if !output.success {
         return None;

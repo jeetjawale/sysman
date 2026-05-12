@@ -59,7 +59,9 @@ pub async fn collect_disks(provider: &dyn CommandProvider) -> Vec<DiskRow> {
         .collect()
 }
 
-async fn collect_inode_usage_map(provider: &dyn CommandProvider) -> HashMap<String, (u64, u64, f64)> {
+async fn collect_inode_usage_map(
+    provider: &dyn CommandProvider,
+) -> HashMap<String, (u64, u64, f64)> {
     if !cfg!(target_os = "linux") {
         return HashMap::new();
     }
@@ -156,7 +158,10 @@ pub async fn collect_directory_sizes_with_depth(
     depth: usize,
     limit: usize,
 ) -> Vec<(String, u64)> {
-    let Ok(output) = provider.run("du", &["-xb", &format!("--max-depth={depth}"), path]).await else {
+    let Ok(output) = provider
+        .run("du", &["-xb", &format!("--max-depth={depth}"), path])
+        .await
+    else {
         return Vec::new();
     };
     if !output.success {
@@ -211,7 +216,10 @@ pub async fn collect_large_files(
     rows
 }
 
-pub async fn collect_smart_health(provider: &dyn CommandProvider, limit: usize) -> Vec<SmartHealthRow> {
+pub async fn collect_smart_health(
+    provider: &dyn CommandProvider,
+    limit: usize,
+) -> Vec<SmartHealthRow> {
     if !cfg!(target_os = "linux") {
         return Vec::new();
     }

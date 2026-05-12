@@ -1,7 +1,7 @@
 use anyhow::Result;
-use async_trait::async_trait;
 #[cfg(test)]
 use anyhow::anyhow;
+use async_trait::async_trait;
 
 #[async_trait]
 pub trait CommandProvider: Send + Sync {

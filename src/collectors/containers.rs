@@ -190,7 +190,11 @@ async fn collect_podman(provider: &dyn CommandProvider) -> Result<Vec<ContainerR
     Ok(rows)
 }
 
-pub async fn act_on_container(provider: &dyn CommandProvider, id: &str, action: &str) -> Result<()> {
+pub async fn act_on_container(
+    provider: &dyn CommandProvider,
+    id: &str,
+    action: &str,
+) -> Result<()> {
     // Try Docker then Podman
     if let Ok(output) = provider.run("docker", &[action, id]).await
         && output.success
@@ -220,7 +224,9 @@ pub async fn get_container_logs(
     id: &str,
     limit: usize,
 ) -> Result<Vec<String>> {
-    if let Ok(output) = provider.run("docker", &["logs", "--tail", &limit.to_string(), id]).await
+    if let Ok(output) = provider
+        .run("docker", &["logs", "--tail", &limit.to_string(), id])
+        .await
         && output.success
     {
         let stdout = output.stdout;
