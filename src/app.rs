@@ -462,8 +462,8 @@ impl App {
                             }
                         }
                         "systemd" => {
-                            if let Some(payload) = payload
-                                .downcast_ref::<crate::collectors::systemd::SystemdPayload>()
+                            if let Some(payload) =
+                                payload.downcast_ref::<crate::collectors::systemd::SystemdPayload>()
                                 && let Some(ref mut snapshot) = self.snapshot
                             {
                                 snapshot.services = payload.rows.clone();
@@ -494,7 +494,8 @@ impl App {
             200,
             filter,
             self.snapshot.as_ref(),
-        ).await
+        )
+        .await
         {
             Ok(mut snapshot) => {
                 self.refresh_count += 1;
@@ -511,7 +512,8 @@ impl App {
                 let interface_addresses =
                     collectors::netstat::collect_interface_addresses(self.provider.as_ref()).await;
                 let interface_link_details =
-                    collectors::netstat::collect_interface_link_details(self.provider.as_ref()).await;
+                    collectors::netstat::collect_interface_link_details(self.provider.as_ref())
+                        .await;
                 self.interfaces = self.collect_interface_views(
                     &interface_addresses,
                     &interface_link_details,
@@ -527,7 +529,8 @@ impl App {
                         &self.network_process_counters,
                         elapsed,
                         12,
-                    ).await;
+                    )
+                    .await;
                 self.network_process_rows = process_rows;
                 self.network_process_counters = process_counters;
                 let (io_rows, io_counters) =
@@ -1469,28 +1472,32 @@ impl App {
         self.network_tool_output.push(String::new());
         self.network_tool_output.push("DNS".into());
         self.network_tool_output.extend(
-            collectors::netstat::run_dns_lookup(self.provider.as_ref(), target, 6).await
+            collectors::netstat::run_dns_lookup(self.provider.as_ref(), target, 6)
+                .await
                 .into_iter()
                 .map(|line| format!("  {line}")),
         );
         self.network_tool_output.push(String::new());
         self.network_tool_output.push("Ping".into());
         self.network_tool_output.extend(
-            collectors::netstat::run_ping(self.provider.as_ref(), target, 6).await
+            collectors::netstat::run_ping(self.provider.as_ref(), target, 6)
+                .await
                 .into_iter()
                 .map(|line| format!("  {line}")),
         );
         self.network_tool_output.push(String::new());
         self.network_tool_output.push("Traceroute".into());
         self.network_tool_output.extend(
-            collectors::netstat::run_traceroute(self.provider.as_ref(), target, 6).await
+            collectors::netstat::run_traceroute(self.provider.as_ref(), target, 6)
+                .await
                 .into_iter()
                 .map(|line| format!("  {line}")),
         );
         self.network_tool_output.push(String::new());
         self.network_tool_output.push("HTTP probe".into());
         self.network_tool_output.extend(
-            collectors::netstat::run_http_probe(self.provider.as_ref(), target, 4).await
+            collectors::netstat::run_http_probe(self.provider.as_ref(), target, 4)
+                .await
                 .into_iter()
                 .map(|line| format!("  {line}")),
         );
@@ -1538,7 +1545,8 @@ impl App {
             return;
         };
 
-        match collectors::systemd::collect_service_failure_details(self.provider.as_ref(), &service).await
+        match collectors::systemd::collect_service_failure_details(self.provider.as_ref(), &service)
+            .await
         {
             Ok(details) => self.service_failure_details = Some(details),
             Err(error) => self.service_failure_error = Some(error.to_string()),
@@ -1546,8 +1554,10 @@ impl App {
     }
 
     pub(crate) async fn refresh_logs_view(&mut self) {
-        self.logs_journal = collectors::logs::collect_journal_lines(self.provider.as_ref(), 200).await;
-        self.logs_syslog = collectors::logs::collect_syslog_lines(self.provider.as_ref(), 200).await;
+        self.logs_journal =
+            collectors::logs::collect_journal_lines(self.provider.as_ref(), 200).await;
+        self.logs_syslog =
+            collectors::logs::collect_syslog_lines(self.provider.as_ref(), 200).await;
         self.logs_dmesg = collectors::logs::collect_dmesg_lines(self.provider.as_ref(), 200).await;
         self.update_error_spike();
         if self.logs_autoscroll {
@@ -1964,7 +1974,8 @@ impl App {
             return;
         }
 
-        match collectors::systemd::run_systemctl(self.provider.as_ref(), &[action, &service]).await {
+        match collectors::systemd::run_systemctl(self.provider.as_ref(), &[action, &service]).await
+        {
             Ok(_) => {
                 self.status_line = format!("service {service}: {action} OK");
                 self.refresh().await;

@@ -1,4 +1,6 @@
-use crate::collectors::{Collector, CollectorOutput, RefreshStrategy, provider::CommandProvider, Snapshot};
+use crate::collectors::{
+    Collector, CollectorOutput, RefreshStrategy, Snapshot, provider::CommandProvider,
+};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::{mpsc, watch};

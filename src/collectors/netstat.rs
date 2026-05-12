@@ -33,7 +33,10 @@ pub struct InterfaceLinkDetails {
 }
 
 /// Collect active TCP/UDP connections via `ss`.
-pub async fn collect_connections(provider: &dyn CommandProvider, limit: usize) -> Vec<ConnectionRow> {
+pub async fn collect_connections(
+    provider: &dyn CommandProvider,
+    limit: usize,
+) -> Vec<ConnectionRow> {
     if !cfg!(target_os = "linux") {
         return Vec::new();
     }
@@ -252,17 +255,19 @@ pub async fn kill_connection(
         && conn.remote_ip != "-"
         && let Some(port) = conn.remote_port
     {
-        let kill_output = provider.run(
-            "ss",
-            &[
-                "-K",
-                "dst",
-                &conn.remote_ip,
-                "dport",
-                "=",
-                &port.to_string(),
-            ],
-        ).await;
+        let kill_output = provider
+            .run(
+                "ss",
+                &[
+                    "-K",
+                    "dst",
+                    &conn.remote_ip,
+                    "dport",
+                    "=",
+                    &port.to_string(),
+                ],
+            )
+            .await;
         if let Ok(output) = kill_output
             && output.success
         {
@@ -341,7 +346,11 @@ pub async fn block_ip(provider: &dyn CommandProvider, ip: &str) -> Result<String
     }
 }
 
-pub async fn run_dns_lookup(provider: &dyn CommandProvider, target: &str, limit: usize) -> Vec<String> {
+pub async fn run_dns_lookup(
+    provider: &dyn CommandProvider,
+    target: &str,
+    limit: usize,
+) -> Vec<String> {
     if target.trim().is_empty() {
         return vec!["Empty lookup target".into()];
     }
@@ -403,7 +412,11 @@ pub async fn run_ping(provider: &dyn CommandProvider, target: &str, limit: usize
     }
 }
 
-pub async fn run_traceroute(provider: &dyn CommandProvider, target: &str, limit: usize) -> Vec<String> {
+pub async fn run_traceroute(
+    provider: &dyn CommandProvider,
+    target: &str,
+    limit: usize,
+) -> Vec<String> {
     if target.trim().is_empty() {
         return vec!["Empty traceroute target".into()];
     }
@@ -441,7 +454,11 @@ pub async fn run_traceroute(provider: &dyn CommandProvider, target: &str, limit:
     }
 }
 
-pub async fn run_http_probe(provider: &dyn CommandProvider, target: &str, limit: usize) -> Vec<String> {
+pub async fn run_http_probe(
+    provider: &dyn CommandProvider,
+    target: &str,
+    limit: usize,
+) -> Vec<String> {
     if target.trim().is_empty() {
         return vec!["Empty HTTP probe target".into()];
     }
@@ -451,20 +468,22 @@ pub async fn run_http_probe(provider: &dyn CommandProvider, target: &str, limit:
         host = format!("http://{host}");
     }
 
-    let output = provider.run(
-        "curl",
-        &[
-            "-sS",
-            "-o",
-            "/dev/null",
-            "-L",
-            "--max-time",
-            "3",
-            "-w",
-            "code=%{http_code} ip=%{remote_ip} connect=%{time_connect}s total=%{time_total}s",
-            &host,
-        ],
-    ).await;
+    let output = provider
+        .run(
+            "curl",
+            &[
+                "-sS",
+                "-o",
+                "/dev/null",
+                "-L",
+                "--max-time",
+                "3",
+                "-w",
+                "code=%{http_code} ip=%{remote_ip} connect=%{time_connect}s total=%{time_total}s",
+                &host,
+            ],
+        )
+        .await;
     let Ok(output) = output else {
         return vec!["HTTP probe command unavailable (curl)".into()];
     };
