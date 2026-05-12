@@ -1,6 +1,4 @@
 use anyhow::Result;
-#[cfg(test)]
-use anyhow::anyhow;
 use async_trait::async_trait;
 
 #[async_trait]
@@ -29,31 +27,34 @@ impl CommandProvider for RealProvider {
         // List of common tools that often require root for full functionality.
         let priv_commands = [
             "smartctl",
-            "journalctl",
+            "dmidecode",
+            "ethtool",
+            "nvme",
+            "ip",
             "ss",
+            "iptables",
+            "ufw",
+            "systemctl",
             "docker",
             "podman",
-            "dmesg",
-            "getenforce",
-            "aa-status",
-            "ufw",
-            "iptables",
-            "firewall-cmd",
         ];
 
-        if !out.status.success() && priv_commands.contains(&command) {
-            // Attempt with sudo -n (non-interactive).
-            // This only succeeds if the user has passwordless sudo for this command.
+        let stderr_lower = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
+        let look_like_permission = !out.status.success()
+            && (stderr_lower.contains("permission denied")
+                || stderr_lower.contains("must be root")
+                || stderr_lower.contains("privileged"));
+
+        if priv_commands.contains(&command) && look_like_permission {
             let mut sudo_args = vec!["-n", command];
             sudo_args.extend_from_slice(args);
             if let Ok(sudo_out) = tokio::process::Command::new("sudo")
                 .args(&sudo_args)
                 .output()
                 .await
+                && sudo_out.status.success()
             {
-                if sudo_out.status.success() {
-                    out = sudo_out;
-                }
+                out = sudo_out;
             }
         }
 
@@ -99,10 +100,11 @@ impl CommandProvider for MockProvider {
 #[cfg(test)]
 mod resilience_tests {
     use super::*;
+    use std::collections::HashMap;
 
     #[tokio::test]
     async fn test_mock_provider_fault_injection() {
-        let mut responses = std::collections::HashMap::new();
+        let mut responses = HashMap::new();
         responses.insert(
             "ls -l".to_string(),
             MockBehavior::ExitFailure {

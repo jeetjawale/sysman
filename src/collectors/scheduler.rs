@@ -75,13 +75,12 @@ impl Scheduler {
                             // 1. Stop tasks that are no longer enabled
                             let active_ids: Vec<String> = self.active_tasks.keys().cloned().collect();
                             for id in active_ids {
-                                if !enabled_ids.contains(&id) {
-                                    if let Some(token) = self.active_tasks.remove(&id) {
-                                        token.cancel();
-                                    }
+                                if !enabled_ids.contains(&id)
+                                    && let Some(token) = self.active_tasks.remove(&id)
+                                {
+                                    token.cancel();
                                 }
                             }
-
                             // 2. Start tasks that are now enabled but not running
                             for id in enabled_ids {
                                 if !self.active_tasks.contains_key(&id) && self.collectors.contains_key(&id)
@@ -143,19 +142,20 @@ impl Scheduler {
                             Ok(out) => {
                                 // Update local snapshot for next diff
                                 if let Some(ref payload) = out.payload {
-                                    if out.collector_id == "containers" {
-                                        if let Some(rows) = payload.downcast_ref::<Vec<crate::collectors::containers::ContainerRow>>() {
-                                            let mut s = last_snapshot.take().unwrap_or_else(Snapshot::default);
-                                            s.containers = rows.clone();
-                                            last_snapshot = Some(s);
-                                        }
-                                    } else if out.collector_id == "systemd" {
-                                        if let Some(p) = payload.downcast_ref::<crate::collectors::systemd::SystemdPayload>() {
-                                            let mut s = last_snapshot.take().unwrap_or_else(Snapshot::default);
-                                            s.services = p.rows.clone();
-                                            s.service_state_counts = p.counts;
-                                            last_snapshot = Some(s);
-                                        }
+                                    if out.collector_id == "containers"
+                                        && let Some(rows) = payload.downcast_ref::<Vec<crate::collectors::containers::ContainerRow>>()
+                                    {
+                                        let mut s = last_snapshot.take().unwrap_or_default();
+                                        s.containers = rows.clone();
+                                        last_snapshot = Some(s);
+                                    } else if out.collector_id == "systemd"
+                                        && let Some(p) = payload
+                                            .downcast_ref::<crate::collectors::systemd::SystemdPayload>()
+                                    {
+                                        let mut s = last_snapshot.take().unwrap_or_default();
+                                        s.services = p.rows.clone();
+                                        s.service_state_counts = p.counts;
+                                        last_snapshot = Some(s);
                                     }
                                 }
                                 let _ = tx.send(out);
