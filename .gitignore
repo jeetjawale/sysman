@@ -1,9 +1,24 @@
 # Build artifacts
-/target
+target/
+debug/
+
 *.rlib
 *.rmeta
 
+# rustfmt backups
+**/*.rs.bk
+
+# MSVC debug symbols
+*.pdb
+
+# cargo-mutants
+**/mutants.out*/
+
+# rustc ICE stack traces
+rustc-ice-*.txt
+
 # IDE
+.zed/
 .idea/
 .vscode/
 *.swp
@@ -14,8 +29,10 @@
 .DS_Store
 Thumbs.db
 
-# Config
+# Config backups
 *.toml.bak
+
+# Workspace / tooling
 .worktrees/
 docs/superpowers/
 .gemini/
