@@ -1,0 +1,20 @@
+# Normalize line endings to LF on checkout
+* text=auto eol=lf
+
+# Rust source
+*.rs text diff=rust
+
+# Markup and config
+*.md text diff=markdown
+*.toml text
+*.yml text
+*.yaml text
+
+# Lock files — treat as generated
+Cargo.lock text -diff linguist-generated
+
+# Binary files
+*.png binary
+*.jpg binary
+*.ico binary
+*.webp binary
