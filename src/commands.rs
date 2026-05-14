@@ -26,9 +26,16 @@ async fn print_summary() -> Result<()> {
         ..Default::default()
     };
     let mut cache = collectors::procs::ProcessCache::default();
-    let snapshot =
-        collectors::collect_snapshot(&mut sys, &provider, ServiceState::Running, 10, filter, None, &mut cache)
-            .await?;
+    let snapshot = collectors::collect_snapshot(
+        &mut sys,
+        &provider,
+        ServiceState::Running,
+        10,
+        filter,
+        None,
+        &mut cache,
+    )
+    .await?;
 
     println!("System Summary");
     println!("==============");

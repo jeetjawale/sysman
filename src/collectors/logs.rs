@@ -23,8 +23,12 @@ pub async fn collect_log_stats(provider: &dyn CommandProvider) -> LogStats {
     let syslog = collect_syslog_lines(provider, 100).await;
     let dmesg = collect_dmesg_lines(provider, 100).await;
 
-    let all_lines: Vec<_> = journal.iter().chain(syslog.iter()).chain(dmesg.iter()).collect();
-    
+    let all_lines: Vec<_> = journal
+        .iter()
+        .chain(syslog.iter())
+        .chain(dmesg.iter())
+        .collect();
+
     let mut error_count = 0;
     let mut warning_count = 0;
     let mut recent_errors = Vec::new();
@@ -47,22 +51,20 @@ pub async fn collect_log_stats(provider: &dyn CommandProvider) -> LogStats {
             .iter()
             .filter(|line| is_error_line(line))
             .collect();
-        
+
         if second_half.len() >= 6 {
             // Heuristic: find the most common keyword in the spike
             let mut keywords = HashMap::new();
             for line in &second_half {
                 for word in line.split_whitespace() {
-                    let clean: String = word.chars()
-                        .filter(|c| c.is_alphabetic())
-                        .collect();
+                    let clean: String = word.chars().filter(|c| c.is_alphabetic()).collect();
                     if clean.len() > 4 {
                         *keywords.entry(clean.to_lowercase()).or_insert(0) += 1;
                     }
                 }
             }
             let mut sorted: Vec<_> = keywords.into_iter().collect();
-            sorted.sort_by(|a, b| b.1.cmp(&a.1));
+            sorted.sort_by_key(|b| std::cmp::Reverse(b.1));
             let explanation = sorted.first().map(|(w, _)| w.clone());
             (true, explanation)
         } else {
