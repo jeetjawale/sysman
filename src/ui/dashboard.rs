@@ -451,7 +451,11 @@ fn active_alerts(app: &App, snapshot: &Snapshot) -> Vec<(String, String)> {
         ));
     }
     if snapshot.log_stats.spike_detected {
-        let trend = snapshot.log_stats.explanation.as_deref().unwrap_or("Unknown");
+        let trend = snapshot
+            .log_stats
+            .explanation
+            .as_deref()
+            .unwrap_or("Unknown");
         alerts.push(("Log Error Spike".into(), format!("Trend: {}", trend)));
     }
     let suspicious_count = snapshot

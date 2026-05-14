@@ -50,11 +50,7 @@ impl Scheduler {
         self.collectors.insert(id, collector);
     }
 
-    pub async fn run(
-        mut self,
-        snapshot: Arc<RwLock<Snapshot>>,
-        shutdown_token: CancellationToken,
-    ) {
+    pub async fn run(mut self, snapshot: Arc<RwLock<Snapshot>>, shutdown_token: CancellationToken) {
         let visibility_rx = self.visibility_tx.subscribe();
 
         // Initial spawn of all collectors
@@ -208,8 +204,10 @@ impl Scheduler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collectors::{CollectorMeta, CollectorOutput, RefreshStrategy, Snapshot, CollectorError};
     use crate::collectors::provider::CommandProvider;
+    use crate::collectors::{
+        CollectorError, CollectorMeta, CollectorOutput, RefreshStrategy, Snapshot,
+    };
     use async_trait::async_trait;
     use std::time::Duration;
     use tokio::time::timeout;
@@ -228,7 +226,11 @@ mod tests {
                 priority: 1,
             }
         }
-        async fn collect(&self, _: &dyn CommandProvider, _: Option<&Snapshot>) -> Result<CollectorOutput, CollectorError> {
+        async fn collect(
+            &self,
+            _: &dyn CommandProvider,
+            _: Option<&Snapshot>,
+        ) -> Result<CollectorOutput, CollectorError> {
             Ok(CollectorOutput {
                 collector_id: self.id,
                 payload: None,
@@ -240,7 +242,11 @@ mod tests {
     struct MockProvider;
     #[async_trait]
     impl CommandProvider for MockProvider {
-        async fn run(&self, _command: &str, _args: &[&str]) -> anyhow::Result<crate::collectors::provider::CommandOutput> {
+        async fn run(
+            &self,
+            _command: &str,
+            _args: &[&str],
+        ) -> anyhow::Result<crate::collectors::provider::CommandOutput> {
             Ok(crate::collectors::provider::CommandOutput::default())
         }
     }
@@ -249,16 +255,16 @@ mod tests {
     async fn test_scheduler_visibility_update() {
         let provider = Arc::new(MockProvider);
         let (mut scheduler, mut output_rx, _cmd_tx) = Scheduler::new(provider);
-        
+
         let collector = Arc::new(MockCollector { id: "test" });
         scheduler.add_collector(collector.clone());
-        
+
         let snapshot = Arc::new(RwLock::new(Snapshot::default()));
         let shutdown_token = CancellationToken::new();
         let shutdown_token_clone = shutdown_token.clone();
-        
+
         let visibility_tx = scheduler.visibility_tx.clone();
-        
+
         let _handle = tokio::spawn(async move {
             scheduler.run(snapshot, shutdown_token_clone).await;
         });
@@ -269,18 +275,24 @@ mod tests {
 
         // Change visibility to something else (e.g. "Other")
         visibility_tx.send("Other".to_string()).unwrap();
-        
+
         // Recreating the timer causes an immediate tick. Consume it.
         let _ = timeout(Duration::from_millis(100), output_rx.recv()).await;
 
         // Now it should wait for the new 30s interval.
         let second = timeout(Duration::from_millis(100), output_rx.recv()).await;
-        assert!(second.is_err(), "Should timeout because interval is now 30s");
+        assert!(
+            second.is_err(),
+            "Should timeout because interval is now 30s"
+        );
 
         // Change back to visible ("test")
         visibility_tx.send("test".to_string()).unwrap();
         let third = timeout(Duration::from_millis(100), output_rx.recv()).await;
-        assert!(third.is_ok(), "Should collect quickly after becoming visible (immediate tick)");
+        assert!(
+            third.is_ok(),
+            "Should collect quickly after becoming visible (immediate tick)"
+        );
 
         shutdown_token.cancel();
     }

@@ -357,18 +357,24 @@ mod tests {
     #[test]
     fn test_process_cache_cleanup() {
         let mut cache = ProcessCache::new();
-        cache.metadata.insert(1, ProcessMetadata {
-            service_group: "s1".into(),
-            container_group: "c1".into(),
-            suspicious: None,
-            start_time: 100,
-        });
-        cache.metadata.insert(2, ProcessMetadata {
-            service_group: "s2".into(),
-            container_group: "c2".into(),
-            suspicious: None,
-            start_time: 200,
-        });
+        cache.metadata.insert(
+            1,
+            ProcessMetadata {
+                service_group: "s1".into(),
+                container_group: "c1".into(),
+                suspicious: None,
+                start_time: 100,
+            },
+        );
+        cache.metadata.insert(
+            2,
+            ProcessMetadata {
+                service_group: "s2".into(),
+                container_group: "c2".into(),
+                suspicious: None,
+                start_time: 200,
+            },
+        );
 
         let mut active = HashSet::new();
         active.insert(1);

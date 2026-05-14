@@ -66,9 +66,12 @@ pub struct Snapshot {
 
 #[derive(Debug, Clone, Default)]
 pub struct LogStats {
+    #[allow(dead_code)]
     pub error_count: usize,
+    #[allow(dead_code)]
     pub warning_count: usize,
     pub spike_detected: bool,
+    #[allow(dead_code)]
     pub recent_errors: Vec<String>,
     pub explanation: Option<String>,
 }
@@ -127,7 +130,9 @@ pub async fn collect_snapshot(
 
     let containers = previous.map(|p| p.containers.clone()).unwrap_or_default();
 
-    let log_stats = if filter.active_tab == crate::app::Tab::Logs || filter.active_tab == crate::app::Tab::Overview {
+    let log_stats = if filter.active_tab == crate::app::Tab::Logs
+        || filter.active_tab == crate::app::Tab::Overview
+    {
         logs::collect_log_stats(provider).await
     } else {
         previous.map(|p| p.log_stats.clone()).unwrap_or_default()

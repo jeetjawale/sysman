@@ -20,8 +20,8 @@ use ratatui::{
 use regex::Regex;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io;
-use std::sync::{Arc, RwLock};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use sysinfo::Networks;
 
@@ -339,7 +339,9 @@ impl App {
 
         let scheduler_snapshot = Arc::clone(&snapshot);
         tokio::spawn(async move {
-            scheduler.run(scheduler_snapshot, scheduler_shutdown_token).await;
+            scheduler
+                .run(scheduler_snapshot, scheduler_shutdown_token)
+                .await;
         });
 
         Self {
@@ -505,8 +507,12 @@ impl App {
         {
             Ok(mut snapshot) => {
                 self.refresh_count += 1;
-                snapshot.processes =
-                    collectors::procs::collect_processes(&self.sys, 200, self.process_sort, &mut self.process_cache);
+                snapshot.processes = collectors::procs::collect_processes(
+                    &self.sys,
+                    200,
+                    self.process_sort,
+                    &mut self.process_cache,
+                );
                 self.service_error =
                     if snapshot.service_summary.is_none() && cfg!(target_os = "linux") {
                         Some("Service data unavailable in the current environment".into())
@@ -582,18 +588,20 @@ impl App {
     }
 
     pub(crate) async fn act_on_selected_container(&mut self, action: &str) {
-        let snapshot_lock = self.snapshot.read().unwrap();
-        let snapshot = &*snapshot_lock;
-        if snapshot.containers.is_empty() {
-            self.status_line = "No containers found".into();
-            return;
-        }
-        let index = self
-            .container_scroll
-            .min(snapshot.containers.len().saturating_sub(1));
-        let id = snapshot.containers[index].id.clone();
-        let name = snapshot.containers[index].name.clone();
-        drop(snapshot_lock);
+        let (id, name) = {
+            let snapshot = self.snapshot.read().unwrap();
+            if snapshot.containers.is_empty() {
+                self.status_line = "No containers found".into();
+                return;
+            }
+            let index = self
+                .container_scroll
+                .min(snapshot.containers.len().saturating_sub(1));
+            (
+                snapshot.containers[index].id.clone(),
+                snapshot.containers[index].name.clone(),
+            )
+        };
 
         match collectors::containers::act_on_container(self.provider.as_ref(), &id, action).await {
             Ok(_) => {
@@ -607,17 +615,18 @@ impl App {
     }
 
     pub(crate) async fn refresh_selected_container_logs(&mut self) {
-        let snapshot_lock = self.snapshot.read().unwrap();
-        let snapshot = &*snapshot_lock;
-        if snapshot.containers.is_empty() {
-            return;
-        }
-        let index = self
-            .container_scroll
-            .min(snapshot.containers.len().saturating_sub(1));
-        let id = snapshot.containers[index].id.clone();
-        self.container_logs_id = Some(id.clone());
-        drop(snapshot_lock);
+        let id = {
+            let snapshot = self.snapshot.read().unwrap();
+            if snapshot.containers.is_empty() {
+                return;
+            }
+            let index = self
+                .container_scroll
+                .min(snapshot.containers.len().saturating_sub(1));
+            let id = snapshot.containers[index].id.clone();
+            self.container_logs_id = Some(id.clone());
+            id
+        };
 
         match collectors::containers::get_container_logs(self.provider.as_ref(), &id, 100).await {
             Ok(logs) => {
@@ -950,12 +959,19 @@ impl App {
                 let max_scroll = {
                     let snapshot = self.snapshot.read().unwrap();
                     self.process_view_rows(&snapshot).len()
-                }.saturating_sub(1);
+                }
+                .saturating_sub(1);
                 self.process_scroll = (self.process_scroll + 1).min(max_scroll);
                 self.refresh_selected_process_details().await;
             }
             Tab::Containers => {
-                let max_scroll = self.snapshot.read().unwrap().containers.len().saturating_sub(1);
+                let max_scroll = self
+                    .snapshot
+                    .read()
+                    .unwrap()
+                    .containers
+                    .len()
+                    .saturating_sub(1);
                 self.container_scroll = (self.container_scroll + 1).min(max_scroll);
             }
             Tab::Network => {
@@ -967,7 +983,13 @@ impl App {
                 self.disk_scroll = (self.disk_scroll + 1).min(max_scroll);
             }
             Tab::Services => {
-                let max_scroll = self.snapshot.read().unwrap().services.len().saturating_sub(1);
+                let max_scroll = self
+                    .snapshot
+                    .read()
+                    .unwrap()
+                    .services
+                    .len()
+                    .saturating_sub(1);
                 self.service_scroll = (self.service_scroll + 1).min(max_scroll);
                 self.refresh_selected_service_logs().await;
                 self.refresh_selected_service_failure_details().await;
@@ -1030,12 +1052,19 @@ impl App {
                 let max_scroll = {
                     let snapshot = self.snapshot.read().unwrap();
                     self.process_view_rows(&snapshot).len()
-                }.saturating_sub(1);
+                }
+                .saturating_sub(1);
                 self.process_scroll = max_scroll;
                 self.refresh_selected_process_details().await;
             }
             Tab::Containers => {
-                self.container_scroll = self.snapshot.read().unwrap().containers.len().saturating_sub(1);
+                self.container_scroll = self
+                    .snapshot
+                    .read()
+                    .unwrap()
+                    .containers
+                    .len()
+                    .saturating_sub(1);
             }
             Tab::Network => {
                 self.connection_scroll = self.filtered_connections().len().saturating_sub(1);
@@ -1044,7 +1073,13 @@ impl App {
                 self.disk_scroll = self.snapshot.read().unwrap().disks.len().saturating_sub(1);
             }
             Tab::Services => {
-                self.service_scroll = self.snapshot.read().unwrap().services.len().saturating_sub(1);
+                self.service_scroll = self
+                    .snapshot
+                    .read()
+                    .unwrap()
+                    .services
+                    .len()
+                    .saturating_sub(1);
                 self.refresh_selected_service_logs().await;
                 self.refresh_selected_service_failure_details().await;
             }
@@ -1083,7 +1118,7 @@ impl App {
         &'a self,
         snapshot: &'a Snapshot,
     ) -> Vec<ProcessViewRow<'a>> {
-        let filtered = self.filtered_processes( &snapshot);
+        let filtered = self.filtered_processes(snapshot);
         match self.process_view {
             ProcessViewMode::Flat => filtered
                 .into_iter()
@@ -1208,7 +1243,7 @@ impl App {
     }
 
     pub(crate) fn selected_process<'a>(&'a self, snapshot: &'a Snapshot) -> Option<&'a ProcessRow> {
-        let rows = self.process_view_rows( &snapshot);
+        let rows = self.process_view_rows(snapshot);
         if rows.is_empty() {
             return None;
         }
@@ -1230,7 +1265,7 @@ impl App {
             )
         };
 
-        let output = self.provider.run("kill", &[&signal, &pid]).await;
+        let output = self.provider.run("kill", &[signal, &pid]).await;
 
         match output {
             Ok(output) if output.success => {
@@ -1315,10 +1350,7 @@ impl App {
             return;
         };
         if core >= cpu_cores {
-            self.status_line = format!(
-                "CPU core out of range: 0..{}",
-                cpu_cores.saturating_sub(1)
-            );
+            self.status_line = format!("CPU core out of range: 0..{}", cpu_cores.saturating_sub(1));
             return;
         }
 
@@ -1518,9 +1550,12 @@ impl App {
         self.service_logs.clear();
         self.service_logs_error = None;
 
-        let snapshot = self.snapshot.read().unwrap();
-        let Some(service) = self.selected_service_name( &snapshot) else {
-            return;
+        let service = {
+            let snapshot = self.snapshot.read().unwrap();
+            let Some(service) = self.selected_service_name(&snapshot) else {
+                return;
+            };
+            service
         };
 
         match collectors::systemd::collect_service_logs(self.provider.as_ref(), &service, 8).await {
@@ -1533,9 +1568,12 @@ impl App {
         self.service_failure_details = None;
         self.service_failure_error = None;
 
-        let snapshot = self.snapshot.read().unwrap();
-        let Some(service) = self.selected_service_name( &snapshot) else {
-            return;
+        let service = {
+            let snapshot = self.snapshot.read().unwrap();
+            let Some(service) = self.selected_service_name(&snapshot) else {
+                return;
+            };
+            service
         };
 
         match collectors::systemd::collect_service_failure_details(self.provider.as_ref(), &service)
@@ -1750,15 +1788,17 @@ impl App {
         self.process_environ.clear();
         self.process_maps.clear();
 
-        let snapshot = self.snapshot.read().unwrap();
-        let Some(process) = self.selected_process( &snapshot) else {
-            return;
+        let (pid, process_pid, snapshot_data) = {
+            let snapshot = self.snapshot.read().unwrap();
+            let Some(process) = self.selected_process(&snapshot) else {
+                return;
+            };
+            let Ok(pid) = process.pid.parse::<u32>() else {
+                self.process_detail_error = Some("Unable to parse selected PID".into());
+                return;
+            };
+            (pid, process.pid.clone(), snapshot.clone())
         };
-        let Ok(pid) = process.pid.parse::<u32>() else {
-            self.process_detail_error = Some("Unable to parse selected PID".into());
-            return;
-        };
-        let process_pid = process.pid.clone();
 
         match collectors::procs::collect_open_files(pid, 8) {
             Ok(files) => self.process_open_files = Ok(files),
@@ -1775,7 +1815,7 @@ impl App {
         self.process_environ = details.environ;
         self.process_maps = details.maps;
 
-        if let Some(cpu_usage) = snapshot
+        if let Some(cpu_usage) = snapshot_data
             .processes
             .iter()
             .find(|p| p.pid == process_pid)
