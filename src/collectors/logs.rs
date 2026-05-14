@@ -1,4 +1,85 @@
-use super::CommandProvider;
+use super::{CommandProvider, LogStats};
+use std::collections::HashMap;
+
+/// Returns true if a log line looks like an error.
+pub fn is_error_line(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    lower.contains("error")
+        || lower.contains(" err ")
+        || lower.contains("failed")
+        || lower.contains("panic")
+        || lower.contains("fatal")
+        || lower.contains("crit")
+}
+
+/// Returns true if a log line looks like a warning.
+pub fn is_warning_line(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    lower.contains("warn") || lower.contains("warning")
+}
+
+pub async fn collect_log_stats(provider: &dyn CommandProvider) -> LogStats {
+    let journal = collect_journal_lines(provider, 100).await;
+    let syslog = collect_syslog_lines(provider, 100).await;
+    let dmesg = collect_dmesg_lines(provider, 100).await;
+
+    let all_lines: Vec<_> = journal.iter().chain(syslog.iter()).chain(dmesg.iter()).collect();
+    
+    let mut error_count = 0;
+    let mut warning_count = 0;
+    let mut recent_errors = Vec::new();
+
+    for line in &all_lines {
+        if is_error_line(line) {
+            error_count += 1;
+            if recent_errors.len() < 5 {
+                recent_errors.push((*line).clone());
+            }
+        } else if is_warning_line(line) {
+            warning_count += 1;
+        }
+    }
+
+    // Spike detection logic moved from dashboard.rs/app.rs
+    let (spike_detected, explanation) = if all_lines.len() >= 20 {
+        let split = all_lines.len() / 2;
+        let second_half: Vec<_> = all_lines[split..]
+            .iter()
+            .filter(|line| is_error_line(line))
+            .collect();
+        
+        if second_half.len() >= 6 {
+            // Heuristic: find the most common keyword in the spike
+            let mut keywords = HashMap::new();
+            for line in &second_half {
+                for word in line.split_whitespace() {
+                    let clean: String = word.chars()
+                        .filter(|c| c.is_alphabetic())
+                        .collect();
+                    if clean.len() > 4 {
+                        *keywords.entry(clean.to_lowercase()).or_insert(0) += 1;
+                    }
+                }
+            }
+            let mut sorted: Vec<_> = keywords.into_iter().collect();
+            sorted.sort_by(|a, b| b.1.cmp(&a.1));
+            let explanation = sorted.first().map(|(w, _)| w.clone());
+            (true, explanation)
+        } else {
+            (false, None)
+        }
+    } else {
+        (false, None)
+    };
+
+    LogStats {
+        error_count,
+        warning_count,
+        spike_detected,
+        recent_errors,
+        explanation,
+    }
+}
 
 async fn run_lines(provider: &dyn CommandProvider, command: &str, args: &[&str]) -> Vec<String> {
     let Ok(output) = provider.run(command, args).await else {
@@ -92,5 +173,20 @@ mod tests {
         {
             assert!(lines.is_empty());
         }
+    }
+
+    #[test]
+    fn test_error_line_detection() {
+        assert!(is_error_line("System error occurred"));
+        assert!(is_error_line("Failed to start service"));
+        assert!(is_error_line("panic: unexpected state"));
+        assert!(!is_error_line("Information: system is healthy"));
+    }
+
+    #[test]
+    fn test_warning_line_detection() {
+        assert!(is_warning_line("Warning: disk space is getting low"));
+        assert!(is_warning_line("warn [storage]: disk full"));
+        assert!(!is_warning_line("Error: disk failure"));
     }
 }
