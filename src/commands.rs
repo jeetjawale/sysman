@@ -25,9 +25,17 @@ async fn print_summary() -> Result<()> {
         slow_lane: true,
         ..Default::default()
     };
-    let snapshot =
-        collectors::collect_snapshot(&mut sys, &provider, ServiceState::Running, 10, filter, None)
-            .await?;
+    let mut cache = collectors::procs::ProcessCache::default();
+    let snapshot = collectors::collect_snapshot(
+        &mut sys,
+        &provider,
+        ServiceState::Running,
+        10,
+        filter,
+        None,
+        &mut cache,
+    )
+    .await?;
 
     println!("System Summary");
     println!("==============");
@@ -188,7 +196,8 @@ async fn print_disks() -> Result<()> {
 
 fn print_processes(limit: usize, sort: ProcessSort) -> Result<()> {
     let sys = sysinfo::System::new_all();
-    let processes = collectors::procs::collect_processes(&sys, limit, sort);
+    let mut cache = collectors::procs::ProcessCache::default();
+    let processes = collectors::procs::collect_processes(&sys, limit, sort, &mut cache);
 
     println!("Processes");
     println!("=========");

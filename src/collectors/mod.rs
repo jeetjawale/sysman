@@ -61,6 +61,19 @@ pub struct Snapshot {
     pub service_summary: Option<ServiceSummary>,
     pub service_state_counts: Option<ServiceStateCounts>,
     pub containers: Vec<containers::ContainerRow>,
+    pub log_stats: LogStats,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LogStats {
+    #[allow(dead_code)]
+    pub error_count: usize,
+    #[allow(dead_code)]
+    pub warning_count: usize,
+    pub spike_detected: bool,
+    #[allow(dead_code)]
+    pub recent_errors: Vec<String>,
+    pub explanation: Option<String>,
 }
 
 /// Collect a full system snapshot for display.
@@ -71,6 +84,7 @@ pub async fn collect_snapshot(
     process_limit: usize,
     filter: CollectionFilter,
     previous: Option<&Snapshot>,
+    process_cache: &mut procs::ProcessCache,
 ) -> Result<Snapshot> {
     sys.refresh_all();
     sys.refresh_processes(ProcessesToUpdate::All, true);
@@ -85,7 +99,7 @@ pub async fn collect_snapshot(
         previous.map(|p| p.disks.clone()).unwrap_or_default()
     };
 
-    let processes = procs::collect_processes(sys, process_limit, ProcessSort::Cpu);
+    let processes = procs::collect_processes(sys, process_limit, ProcessSort::Cpu, process_cache);
 
     let services = previous.map(|p| p.services.clone()).unwrap_or_default();
     let service_summary = if cfg!(target_os = "linux") {
@@ -116,6 +130,14 @@ pub async fn collect_snapshot(
 
     let containers = previous.map(|p| p.containers.clone()).unwrap_or_default();
 
+    let log_stats = if filter.active_tab == crate::app::Tab::Logs
+        || filter.active_tab == crate::app::Tab::Overview
+    {
+        logs::collect_log_stats(provider).await
+    } else {
+        previous.map(|p| p.log_stats.clone()).unwrap_or_default()
+    };
+
     let load = System::load_average();
 
     Ok(Snapshot {
@@ -144,6 +166,7 @@ pub async fn collect_snapshot(
         service_summary,
         service_state_counts,
         containers,
+        log_stats,
     })
 }
 
