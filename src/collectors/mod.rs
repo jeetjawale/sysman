@@ -81,6 +81,7 @@ pub async fn collect_snapshot(
     process_limit: usize,
     filter: CollectionFilter,
     previous: Option<&Snapshot>,
+    process_cache: &mut procs::ProcessCache,
 ) -> Result<Snapshot> {
     sys.refresh_all();
     sys.refresh_processes(ProcessesToUpdate::All, true);
@@ -95,7 +96,7 @@ pub async fn collect_snapshot(
         previous.map(|p| p.disks.clone()).unwrap_or_default()
     };
 
-    let processes = procs::collect_processes(sys, process_limit, ProcessSort::Cpu);
+    let processes = procs::collect_processes(sys, process_limit, ProcessSort::Cpu, process_cache);
 
     let services = previous.map(|p| p.services.clone()).unwrap_or_default();
     let service_summary = if cfg!(target_os = "linux") {

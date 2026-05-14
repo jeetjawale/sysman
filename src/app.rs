@@ -283,8 +283,10 @@ pub(crate) struct App {
     pub settings_open: bool,
     pub(crate) settings_state: Option<SettingsState>,
     sys: sysinfo::System,
+    pub process_cache: crate::collectors::procs::ProcessCache,
     // Cache for BarChart labels to avoid Box::leak
     pub process_chart_labels: Vec<String>,
+
     pub disk_chart_labels: Vec<String>,
     pub context_switch_rate: Option<u64>,
     pub throttle_events_delta: Option<u64>,
@@ -410,6 +412,7 @@ impl App {
             anim_manager: AnimationManager::new(),
             tab_transition: None,
             sys,
+            process_cache: crate::collectors::procs::ProcessCache::new(),
             process_chart_labels: Vec::new(),
             disk_chart_labels: Vec::new(),
             context_switch_rate: None,
@@ -496,13 +499,14 @@ impl App {
             200,
             filter,
             Some(&current_snapshot),
+            &mut self.process_cache,
         )
         .await
         {
             Ok(mut snapshot) => {
                 self.refresh_count += 1;
                 snapshot.processes =
-                    collectors::procs::collect_processes(&self.sys, 200, self.process_sort);
+                    collectors::procs::collect_processes(&self.sys, 200, self.process_sort, &mut self.process_cache);
                 self.service_error =
                     if snapshot.service_summary.is_none() && cfg!(target_os = "linux") {
                         Some("Service data unavailable in the current environment".into())

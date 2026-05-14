@@ -1,9 +1,32 @@
 use super::CommandProvider;
 use crate::cli::ProcessSort;
 use std::cmp::Reverse;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use sysinfo::System;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProcessMetadata {
+    pub service_group: String,
+    pub container_group: String,
+    pub suspicious: Option<String>,
+    pub start_time: u64,
+}
+
+#[derive(Default)]
+pub struct ProcessCache {
+    pub metadata: HashMap<u32, ProcessMetadata>,
+}
+
+impl ProcessCache {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn cleanup(&mut self, active_pids: &HashSet<u32>) {
+        self.metadata.retain(|pid, _| active_pids.contains(pid));
+    }
+}
 
 /// A single process row for display.
 #[derive(Debug, Clone)]
@@ -28,7 +51,16 @@ pub struct ProcessDetails {
 }
 
 /// Collect the top `limit` processes sorted by `sort`.
-pub fn collect_processes(system: &System, limit: usize, sort: ProcessSort) -> Vec<ProcessRow> {
+pub fn collect_processes(
+    system: &System,
+    limit: usize,
+    sort: ProcessSort,
+    cache: &mut ProcessCache,
+) -> Vec<ProcessRow> {
+    // 1. Cleanup cache for terminated processes
+    let active_pids: HashSet<u32> = system.processes().keys().map(|p| p.as_u32()).collect();
+    cache.cleanup(&active_pids);
+
     let mut processes: Vec<_> = system.processes().iter().collect();
     match sort {
         ProcessSort::Cpu => processes.sort_by(|a, b| {
@@ -46,9 +78,27 @@ pub fn collect_processes(system: &System, limit: usize, sort: ProcessSort) -> Ve
         .take(limit)
         .map(|(pid, process)| {
             let pid_u32 = pid.as_u32();
-            let (service_group, container_group) = linux_process_groups(pid_u32);
+            let start_time = process.start_time();
+
+            let metadata = if let Some(cached) = cache.metadata.get(&pid_u32)
+                && cached.start_time == start_time
+            {
+                cached.clone()
+            } else {
+                let (service_group, container_group) = linux_process_groups(pid_u32);
+                let name = process.name().to_string_lossy().to_string();
+                let suspicious = check_suspicious_process(pid_u32, &name);
+                let meta = ProcessMetadata {
+                    service_group,
+                    container_group,
+                    suspicious,
+                    start_time,
+                };
+                cache.metadata.insert(pid_u32, meta.clone());
+                meta
+            };
+
             let name = process.name().to_string_lossy().to_string();
-            let suspicious = check_suspicious_process(pid_u32, &name);
             ProcessRow {
                 pid: pid.to_string(),
                 parent_pid: process.parent().map(|ppid| ppid.to_string()),
@@ -56,13 +106,13 @@ pub fn collect_processes(system: &System, limit: usize, sort: ProcessSort) -> Ve
                     .user_id()
                     .map(|uid| format!("{uid:?}"))
                     .unwrap_or_else(|| "-".into()),
-                service_group,
-                container_group,
+                service_group: metadata.service_group,
+                container_group: metadata.container_group,
                 name,
                 cpu: process.cpu_usage(),
                 memory: process.memory(),
                 status: format!("{:?}", process.status()),
-                suspicious,
+                suspicious: metadata.suspicious,
             }
         })
         .collect()
@@ -298,4 +348,33 @@ pub fn check_suspicious_process(pid: u32, name: &str) -> Option<String> {
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_process_cache_cleanup() {
+        let mut cache = ProcessCache::new();
+        cache.metadata.insert(1, ProcessMetadata {
+            service_group: "s1".into(),
+            container_group: "c1".into(),
+            suspicious: None,
+            start_time: 100,
+        });
+        cache.metadata.insert(2, ProcessMetadata {
+            service_group: "s2".into(),
+            container_group: "c2".into(),
+            suspicious: None,
+            start_time: 200,
+        });
+
+        let mut active = HashSet::new();
+        active.insert(1);
+        cache.cleanup(&active);
+
+        assert!(cache.metadata.contains_key(&1));
+        assert!(!cache.metadata.contains_key(&2));
+    }
 }
