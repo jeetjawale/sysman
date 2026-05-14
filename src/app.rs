@@ -15,12 +15,12 @@ use crossterm::{
 };
 use ratatui::{
     prelude::*,
-    widgets::{Block, BorderType, Borders, Paragraph, Tabs, Wrap},
+    widgets::{Block, BorderType, Borders, Tabs},
 };
 use regex::Regex;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 use sysinfo::Networks;
@@ -32,14 +32,14 @@ pub(crate) const HISTORY_CAPACITY: usize = 60;
 // Public entry point
 // ---------------------------------------------------------------------------
 
-pub async fn run() -> Result<()> {
+pub async fn run(snapshot: Arc<RwLock<Snapshot>>) -> Result<()> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
-    let mut app = App::new();
+    let mut app = App::new(snapshot);
     let shutdown_token = app.shutdown_token.clone();
     let result = run_app(&mut terminal, &mut app).await;
 
@@ -206,7 +206,7 @@ pub(crate) struct SettingsState {
 
 pub(crate) struct App {
     pub active_tab: Tab,
-    pub snapshot: Option<Snapshot>,
+    pub snapshot: Arc<RwLock<Snapshot>>,
     pub refresh_count: u64,
     pub service_error: Option<String>,
     pub service_logs: Vec<String>,
@@ -310,7 +310,7 @@ pub(crate) struct App {
 }
 
 impl App {
-    fn new() -> Self {
+    fn new(snapshot: Arc<RwLock<Snapshot>>) -> Self {
         let mut sys = sysinfo::System::new_all();
         sys.refresh_all();
         sys.refresh_cpu_usage();
@@ -335,13 +335,14 @@ impl App {
         let shutdown_token = tokio_util::sync::CancellationToken::new();
         let scheduler_shutdown_token = shutdown_token.clone();
 
+        let scheduler_snapshot = Arc::clone(&snapshot);
         tokio::spawn(async move {
-            scheduler.start(scheduler_shutdown_token).await;
+            scheduler.run(scheduler_snapshot, scheduler_shutdown_token).await;
         });
 
         Self {
             active_tab: Tab::Overview,
-            snapshot: None,
+            snapshot,
             refresh_count: 0,
             service_error: None,
             service_logs: Vec::new(),
@@ -456,16 +457,16 @@ impl App {
                         "containers" => {
                             if let Some(rows) = payload
                                 .downcast_ref::<Vec<crate::collectors::containers::ContainerRow>>()
-                                && let Some(ref mut snapshot) = self.snapshot
                             {
+                                let mut snapshot = self.snapshot.write().unwrap();
                                 snapshot.containers = rows.clone();
                             }
                         }
                         "systemd" => {
                             if let Some(payload) =
                                 payload.downcast_ref::<crate::collectors::systemd::SystemdPayload>()
-                                && let Some(ref mut snapshot) = self.snapshot
                             {
+                                let mut snapshot = self.snapshot.write().unwrap();
                                 snapshot.services = payload.rows.clone();
                                 snapshot.service_state_counts = payload.counts;
                             }
@@ -487,13 +488,14 @@ impl App {
             active_tab: self.active_tab,
         };
 
+        let current_snapshot = self.snapshot.read().unwrap().clone();
         match collectors::collect_snapshot(
             &mut self.sys,
             self.provider.as_ref(),
             self.service_state_filter,
             200,
             filter,
-            self.snapshot.as_ref(),
+            Some(&current_snapshot),
         )
         .await
         {
@@ -549,7 +551,12 @@ impl App {
                     ui::widgets::format_rate(self.total_rx_rate()),
                     ui::widgets::format_rate(self.total_tx_rate()),
                 );
-                self.snapshot = Some(snapshot);
+
+                {
+                    let mut shared = self.snapshot.write().unwrap();
+                    *shared = snapshot;
+                }
+
                 if self.active_tab == Tab::Services {
                     self.refresh_selected_service_logs().await;
                     self.refresh_selected_service_failure_details().await;
@@ -571,10 +578,8 @@ impl App {
     }
 
     pub(crate) async fn act_on_selected_container(&mut self, action: &str) {
-        let Some(snapshot) = self.snapshot.as_ref() else {
-            self.status_line = "No snapshot loaded".into();
-            return;
-        };
+        let snapshot_lock = self.snapshot.read().unwrap();
+        let snapshot = &*snapshot_lock;
         if snapshot.containers.is_empty() {
             self.status_line = "No containers found".into();
             return;
@@ -584,6 +589,7 @@ impl App {
             .min(snapshot.containers.len().saturating_sub(1));
         let id = snapshot.containers[index].id.clone();
         let name = snapshot.containers[index].name.clone();
+        drop(snapshot_lock);
 
         match collectors::containers::act_on_container(self.provider.as_ref(), &id, action).await {
             Ok(_) => {
@@ -597,9 +603,8 @@ impl App {
     }
 
     pub(crate) async fn refresh_selected_container_logs(&mut self) {
-        let Some(snapshot) = self.snapshot.as_ref() else {
-            return;
-        };
+        let snapshot_lock = self.snapshot.read().unwrap();
+        let snapshot = &*snapshot_lock;
         if snapshot.containers.is_empty() {
             return;
         }
@@ -608,6 +613,7 @@ impl App {
             .min(snapshot.containers.len().saturating_sub(1));
         let id = snapshot.containers[index].id.clone();
         self.container_logs_id = Some(id.clone());
+        drop(snapshot_lock);
 
         match collectors::containers::get_container_logs(self.provider.as_ref(), &id, 100).await {
             Ok(logs) => {
@@ -621,9 +627,7 @@ impl App {
     }
 
     pub(crate) fn explain_system_status(&self) -> String {
-        let Some(snapshot) = self.snapshot.as_ref() else {
-            return "No data available for analysis.".into();
-        };
+        let snapshot = self.snapshot.read().unwrap();
 
         let mut issues = Vec::new();
         if snapshot.cpu_usage > 70.0 {
@@ -939,36 +943,30 @@ impl App {
     pub(crate) async fn scroll_down(&mut self) {
         match self.active_tab {
             Tab::Processes => {
-                if let Some(snapshot) = self.snapshot.as_ref() {
-                    let rows = self.process_view_rows(snapshot);
-                    let max_scroll = rows.len().saturating_sub(1);
-                    self.process_scroll = (self.process_scroll + 1).min(max_scroll);
-                    self.refresh_selected_process_details().await;
-                }
+                let max_scroll = {
+                    let snapshot = self.snapshot.read().unwrap();
+                    self.process_view_rows(&snapshot).len()
+                }.saturating_sub(1);
+                self.process_scroll = (self.process_scroll + 1).min(max_scroll);
+                self.refresh_selected_process_details().await;
             }
             Tab::Containers => {
-                if let Some(snapshot) = self.snapshot.as_ref() {
-                    let max_scroll = snapshot.containers.len().saturating_sub(1);
-                    self.container_scroll = (self.container_scroll + 1).min(max_scroll);
-                }
+                let max_scroll = self.snapshot.read().unwrap().containers.len().saturating_sub(1);
+                self.container_scroll = (self.container_scroll + 1).min(max_scroll);
             }
             Tab::Network => {
                 let max_scroll = self.filtered_connections().len().saturating_sub(1);
                 self.connection_scroll = (self.connection_scroll + 1).min(max_scroll);
             }
             Tab::Disk => {
-                if let Some(snapshot) = self.snapshot.as_ref() {
-                    let max_scroll = snapshot.disks.len().saturating_sub(1);
-                    self.disk_scroll = (self.disk_scroll + 1).min(max_scroll);
-                }
+                let max_scroll = self.snapshot.read().unwrap().disks.len().saturating_sub(1);
+                self.disk_scroll = (self.disk_scroll + 1).min(max_scroll);
             }
             Tab::Services => {
-                if let Some(snapshot) = self.snapshot.as_ref() {
-                    let max_scroll = snapshot.services.len().saturating_sub(1);
-                    self.service_scroll = (self.service_scroll + 1).min(max_scroll);
-                    self.refresh_selected_service_logs().await;
-                    self.refresh_selected_service_failure_details().await;
-                }
+                let max_scroll = self.snapshot.read().unwrap().services.len().saturating_sub(1);
+                self.service_scroll = (self.service_scroll + 1).min(max_scroll);
+                self.refresh_selected_service_logs().await;
+                self.refresh_selected_service_failure_details().await;
             }
             Tab::Logs => {
                 self.logs_autoscroll = false;
@@ -1025,31 +1023,26 @@ impl App {
     pub(crate) async fn scroll_bottom(&mut self) {
         match self.active_tab {
             Tab::Processes => {
-                if let Some(snapshot) = self.snapshot.as_ref() {
-                    let rows = self.process_view_rows(snapshot);
-                    self.process_scroll = rows.len().saturating_sub(1);
-                    self.refresh_selected_process_details().await;
-                }
+                let max_scroll = {
+                    let snapshot = self.snapshot.read().unwrap();
+                    self.process_view_rows(&snapshot).len()
+                }.saturating_sub(1);
+                self.process_scroll = max_scroll;
+                self.refresh_selected_process_details().await;
             }
             Tab::Containers => {
-                if let Some(snapshot) = self.snapshot.as_ref() {
-                    self.container_scroll = snapshot.containers.len().saturating_sub(1);
-                }
+                self.container_scroll = self.snapshot.read().unwrap().containers.len().saturating_sub(1);
             }
             Tab::Network => {
                 self.connection_scroll = self.filtered_connections().len().saturating_sub(1);
             }
             Tab::Disk => {
-                if let Some(snapshot) = self.snapshot.as_ref() {
-                    self.disk_scroll = snapshot.disks.len().saturating_sub(1);
-                }
+                self.disk_scroll = self.snapshot.read().unwrap().disks.len().saturating_sub(1);
             }
             Tab::Services => {
-                if let Some(snapshot) = self.snapshot.as_ref() {
-                    self.service_scroll = snapshot.services.len().saturating_sub(1);
-                    self.refresh_selected_service_logs().await;
-                    self.refresh_selected_service_failure_details().await;
-                }
+                self.service_scroll = self.snapshot.read().unwrap().services.len().saturating_sub(1);
+                self.refresh_selected_service_logs().await;
+                self.refresh_selected_service_failure_details().await;
             }
             Tab::Logs => {
                 self.logs_autoscroll = true;
@@ -1086,7 +1079,7 @@ impl App {
         &'a self,
         snapshot: &'a Snapshot,
     ) -> Vec<ProcessViewRow<'a>> {
-        let filtered = self.filtered_processes(snapshot);
+        let filtered = self.filtered_processes( &snapshot);
         match self.process_view {
             ProcessViewMode::Flat => filtered
                 .into_iter()
@@ -1211,7 +1204,7 @@ impl App {
     }
 
     pub(crate) fn selected_process<'a>(&'a self, snapshot: &'a Snapshot) -> Option<&'a ProcessRow> {
-        let rows = self.process_view_rows(snapshot);
+        let rows = self.process_view_rows( &snapshot);
         if rows.is_empty() {
             return None;
         }
@@ -1220,18 +1213,20 @@ impl App {
     }
 
     pub(crate) async fn kill_selected_process(&mut self, force: bool) {
-        let Some(snapshot) = self.snapshot.as_ref() else {
-            self.status_line = "No snapshot loaded".into();
-            return;
+        let (pid, signal, action) = {
+            let snapshot = self.snapshot.read().unwrap();
+            let Some(process) = self.selected_process(&snapshot) else {
+                self.status_line = "No process selected".into();
+                return;
+            };
+            (
+                process.pid.clone(),
+                if force { "-KILL" } else { "-TERM" },
+                if force { "SIGKILL" } else { "SIGTERM" },
+            )
         };
-        let Some(process) = self.selected_process(snapshot) else {
-            self.status_line = "No process selected".into();
-            return;
-        };
-        let pid = process.pid.clone();
-        let signal = if force { "-KILL" } else { "-TERM" };
-        let action = if force { "SIGKILL" } else { "SIGTERM" };
-        let output = self.provider.run("kill", &[signal, &pid]).await;
+
+        let output = self.provider.run("kill", &[&signal, &pid]).await;
 
         match output {
             Ok(output) if output.success => {
@@ -1253,13 +1248,13 @@ impl App {
     }
 
     pub(crate) async fn apply_renice_selected(&mut self) {
-        let Some(snapshot) = self.snapshot.as_ref() else {
-            self.status_line = "No snapshot loaded".into();
-            return;
-        };
-        let Some(process) = self.selected_process(snapshot) else {
-            self.status_line = "No process selected".into();
-            return;
+        let pid = {
+            let snapshot = self.snapshot.read().unwrap();
+            let Some(process) = self.selected_process(&snapshot) else {
+                self.status_line = "No process selected".into();
+                return;
+            };
+            process.pid.clone()
         };
         let value = self.renice_value.trim();
         let Ok(nice) = value.parse::<i32>() else {
@@ -1271,7 +1266,6 @@ impl App {
             return;
         }
 
-        let pid = process.pid.clone();
         let output = self
             .provider
             .run("renice", &[&nice.to_string(), "-p", &pid])
@@ -1302,13 +1296,13 @@ impl App {
             return;
         }
 
-        let Some(snapshot) = self.snapshot.as_ref() else {
-            self.status_line = "No snapshot loaded".into();
-            return;
-        };
-        let Some(process) = self.selected_process(snapshot) else {
-            self.status_line = "No process selected".into();
-            return;
+        let (pid, cpu_cores) = {
+            let snapshot = self.snapshot.read().unwrap();
+            let Some(process) = self.selected_process(&snapshot) else {
+                self.status_line = "No process selected".into();
+                return;
+            };
+            (process.pid.clone(), snapshot.cpu_cores)
         };
 
         let value = self.pin_core_value.trim();
@@ -1316,15 +1310,14 @@ impl App {
             self.status_line = format!("Invalid CPU core: {value}");
             return;
         };
-        if core >= snapshot.cpu_cores {
+        if core >= cpu_cores {
             self.status_line = format!(
                 "CPU core out of range: 0..{}",
-                snapshot.cpu_cores.saturating_sub(1)
+                cpu_cores.saturating_sub(1)
             );
             return;
         }
 
-        let pid = process.pid.clone();
         let output = self
             .provider
             .run("taskset", &["-cp", &core.to_string(), &pid])
@@ -1521,10 +1514,8 @@ impl App {
         self.service_logs.clear();
         self.service_logs_error = None;
 
-        let Some(snapshot) = self.snapshot.as_ref() else {
-            return;
-        };
-        let Some(service) = self.selected_service_name(snapshot) else {
+        let snapshot = self.snapshot.read().unwrap();
+        let Some(service) = self.selected_service_name( &snapshot) else {
             return;
         };
 
@@ -1538,10 +1529,8 @@ impl App {
         self.service_failure_details = None;
         self.service_failure_error = None;
 
-        let Some(snapshot) = self.snapshot.as_ref() else {
-            return;
-        };
-        let Some(service) = self.selected_service_name(snapshot) else {
+        let snapshot = self.snapshot.read().unwrap();
+        let Some(service) = self.selected_service_name( &snapshot) else {
             return;
         };
 
@@ -1757,10 +1746,8 @@ impl App {
         self.process_environ.clear();
         self.process_maps.clear();
 
-        let Some(snapshot) = self.snapshot.as_ref() else {
-            return;
-        };
-        let Some(process) = self.selected_process(snapshot) else {
+        let snapshot = self.snapshot.read().unwrap();
+        let Some(process) = self.selected_process( &snapshot) else {
             return;
         };
         let Ok(pid) = process.pid.parse::<u32>() else {
@@ -1808,10 +1795,7 @@ impl App {
             self.status_line = "Disk scan already running".into();
             return;
         }
-        let Some(snapshot) = self.snapshot.as_ref() else {
-            self.status_line = "No snapshot loaded".into();
-            return;
-        };
+        let snapshot = self.snapshot.read().unwrap();
         if snapshot.disks.is_empty() {
             self.status_line = "No disk selected".into();
             return;
@@ -1960,13 +1944,13 @@ impl App {
     }
 
     pub(crate) async fn act_on_selected_service(&mut self, action: &str) {
-        let Some(snapshot) = self.snapshot.as_ref() else {
-            self.status_line = "No snapshot loaded".into();
-            return;
-        };
-        let Some(service) = self.selected_service_name(snapshot) else {
-            self.status_line = "No service selected".into();
-            return;
+        let service = {
+            let snapshot = self.snapshot.read().unwrap();
+            let Some(service) = self.selected_service_name(&snapshot) else {
+                self.status_line = "No service selected".into();
+                return;
+            };
+            service
         };
 
         if let Err(error) = collectors::systemd::ensure_linux_systemd() {
@@ -2005,29 +1989,20 @@ impl App {
         let content_area = main_area[1];
         let footer_area = main_area[2];
 
-        if let Some(snapshot) = self.snapshot.clone() {
-            match self.active_tab {
-                Tab::Overview => ui::dashboard::draw(frame, content_area, self, &snapshot),
-                Tab::Cpu => ui::cpu::draw(frame, content_area, self, &snapshot),
-                Tab::Memory => ui::memory::draw(frame, content_area, self, &snapshot),
-                Tab::Processes => ui::processes::draw(frame, content_area, self, &snapshot),
-                Tab::Containers => ui::containers::draw(frame, content_area, self, &snapshot),
-                Tab::Network => ui::network::draw(frame, content_area, self, &snapshot),
-                Tab::Disk => ui::disks::draw(frame, content_area, self, &snapshot),
-                Tab::Gpu => ui::gpu::draw(frame, content_area, self, &snapshot),
-                Tab::Services => ui::services::draw(frame, content_area, self, &snapshot),
-                Tab::Logs => ui::logs::draw(frame, content_area, self, &snapshot),
-                Tab::Hardware => ui::hardware::draw(frame, content_area, self, &snapshot),
-                Tab::Help => ui::help::draw(frame, content_area, self, &snapshot),
-            }
-        } else {
-            frame.render_widget(
-                Paragraph::new("No data loaded yet")
-                    .block(ui::widgets::block(&self.theme, "Sysman"))
-                    .style(Style::default().fg(self.theme.text_secondary))
-                    .wrap(Wrap { trim: true }),
-                content_area,
-            );
+        let snapshot = self.snapshot.read().unwrap().clone();
+        match self.active_tab {
+            Tab::Overview => ui::dashboard::draw(frame, content_area, self, &snapshot),
+            Tab::Cpu => ui::cpu::draw(frame, content_area, self, &snapshot),
+            Tab::Memory => ui::memory::draw(frame, content_area, self, &snapshot),
+            Tab::Processes => ui::processes::draw(frame, content_area, self, &snapshot),
+            Tab::Containers => ui::containers::draw(frame, content_area, self, &snapshot),
+            Tab::Network => ui::network::draw(frame, content_area, self, &snapshot),
+            Tab::Disk => ui::disks::draw(frame, content_area, self, &snapshot),
+            Tab::Gpu => ui::gpu::draw(frame, content_area, self, &snapshot),
+            Tab::Services => ui::services::draw(frame, content_area, self, &snapshot),
+            Tab::Logs => ui::logs::draw(frame, content_area, self, &snapshot),
+            Tab::Hardware => ui::hardware::draw(frame, content_area, self, &snapshot),
+            Tab::Help => ui::help::draw(frame, content_area, self, &snapshot),
         }
 
         ui::footer::draw(frame, footer_area, self);
