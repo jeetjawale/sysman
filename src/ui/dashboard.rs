@@ -6,7 +6,6 @@ use ratatui::{
     prelude::*,
     widgets::{Axis, Chart, Dataset, GraphType, Paragraph, Wrap},
 };
-use std::collections::HashMap;
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
     let alerts = active_alerts(app, snapshot);
@@ -451,8 +450,9 @@ fn active_alerts(app: &App, snapshot: &Snapshot) -> Vec<(String, String)> {
             format!("{} system units failed", summary.failed),
         ));
     }
-    if let Some(explanation) = log_error_spike_explanation(app) {
-        alerts.push(("Log Error Spike".into(), format!("Trend: {}", explanation)));
+    if snapshot.log_stats.spike_detected {
+        let trend = snapshot.log_stats.explanation.as_deref().unwrap_or("Unknown");
+        alerts.push(("Log Error Spike".into(), format!("Trend: {}", trend)));
     }
     let suspicious_count = snapshot
         .processes
@@ -467,49 +467,6 @@ fn active_alerts(app: &App, snapshot: &Snapshot) -> Vec<(String, String)> {
     }
 
     alerts
-}
-
-fn log_error_spike_explanation(app: &App) -> Option<String> {
-    use crate::app::is_error_line;
-    let lines: Vec<&String> = app
-        .logs_journal
-        .iter()
-        .chain(app.logs_syslog.iter())
-        .chain(app.logs_dmesg.iter())
-        .collect();
-    if lines.len() < 20 {
-        return None;
-    }
-
-    let split = lines.len() / 2;
-    let second_half: Vec<_> = lines[split..]
-        .iter()
-        .filter(|line| is_error_line(line))
-        .collect();
-
-    if second_half.len() < 6 {
-        return None;
-    }
-
-    // Heuristic: find the most common keyword in the spike
-    let mut keywords = HashMap::new();
-    for line in &second_half {
-        for word in line.split_whitespace() {
-            if word.len() > 4 && word.chars().all(|c| c.is_alphabetic()) {
-                *keywords.entry(word.to_lowercase()).or_insert(0) += 1;
-            }
-        }
-    }
-    let top_word = keywords
-        .into_iter()
-        .max_by_key(|&(_, count)| count)
-        .map(|(word, _)| word);
-
-    if let Some(word) = top_word {
-        Some(format!("surge in errors containing '{}'", word))
-    } else {
-        Some("unusually high error frequency".into())
-    }
 }
 
 fn system_health_score(app: &App, snapshot: &Snapshot, alert_count: usize) -> i32 {

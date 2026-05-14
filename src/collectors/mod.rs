@@ -61,6 +61,16 @@ pub struct Snapshot {
     pub service_summary: Option<ServiceSummary>,
     pub service_state_counts: Option<ServiceStateCounts>,
     pub containers: Vec<containers::ContainerRow>,
+    pub log_stats: LogStats,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LogStats {
+    pub error_count: usize,
+    pub warning_count: usize,
+    pub spike_detected: bool,
+    pub recent_errors: Vec<String>,
+    pub explanation: Option<String>,
 }
 
 /// Collect a full system snapshot for display.
@@ -116,6 +126,12 @@ pub async fn collect_snapshot(
 
     let containers = previous.map(|p| p.containers.clone()).unwrap_or_default();
 
+    let log_stats = if filter.active_tab == crate::app::Tab::Logs || filter.active_tab == crate::app::Tab::Overview {
+        logs::collect_log_stats(provider).await
+    } else {
+        previous.map(|p| p.log_stats.clone()).unwrap_or_default()
+    };
+
     let load = System::load_average();
 
     Ok(Snapshot {
@@ -144,6 +160,7 @@ pub async fn collect_snapshot(
         service_summary,
         service_state_counts,
         containers,
+        log_stats,
     })
 }
 
