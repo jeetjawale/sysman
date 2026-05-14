@@ -2,7 +2,7 @@ use crate::collectors::{
     Collector, CollectorOutput, RefreshStrategy, Snapshot, provider::CommandProvider,
 };
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
@@ -50,13 +50,17 @@ impl Scheduler {
         self.collectors.insert(id, collector);
     }
 
-    pub async fn start(mut self, shutdown_token: CancellationToken) {
+    pub async fn run(
+        mut self,
+        snapshot: Arc<RwLock<Snapshot>>,
+        shutdown_token: CancellationToken,
+    ) {
         let visibility_rx = self.visibility_tx.subscribe();
 
         // Initial spawn of all collectors
         let initial_ids: Vec<String> = self.collectors.keys().cloned().collect();
         for id in initial_ids {
-            self.spawn_collector(&id, visibility_rx.clone());
+            self.spawn_collector(&id, Arc::clone(&snapshot), visibility_rx.clone());
         }
 
         loop {
@@ -85,7 +89,7 @@ impl Scheduler {
                             for id in enabled_ids {
                                 if !self.active_tasks.contains_key(&id) && self.collectors.contains_key(&id)
                                 {
-                                    self.spawn_collector(&id, visibility_rx.clone());
+                                    self.spawn_collector(&id, Arc::clone(&snapshot), visibility_rx.clone());
                                 }
                             }
                         }
@@ -98,7 +102,12 @@ impl Scheduler {
         }
     }
 
-    fn spawn_collector(&mut self, id: &str, visibility_rx: watch::Receiver<String>) {
+    fn spawn_collector(
+        &mut self,
+        id: &str,
+        snapshot: Arc<RwLock<Snapshot>>,
+        visibility_rx: watch::Receiver<String>,
+    ) {
         let Some(collector) = self.collectors.get(id).cloned() else {
             return;
         };
@@ -140,11 +149,14 @@ impl Scheduler {
                         let output = collector.collect(provider.as_ref(), last_snapshot.as_ref()).await;
                         match output {
                             Ok(out) => {
-                                // Update local snapshot for next diff
+                                // Update local snapshot for next diff AND shared snapshot
                                 if let Some(ref payload) = out.payload {
+                                    let mut shared = snapshot.write().unwrap();
                                     if out.collector_id == "containers"
                                         && let Some(rows) = payload.downcast_ref::<Vec<crate::collectors::containers::ContainerRow>>()
                                     {
+                                        shared.containers = rows.clone();
+                                        
                                         let mut s = last_snapshot.take().unwrap_or_default();
                                         s.containers = rows.clone();
                                         last_snapshot = Some(s);
@@ -152,6 +164,9 @@ impl Scheduler {
                                         && let Some(p) = payload
                                             .downcast_ref::<crate::collectors::systemd::SystemdPayload>()
                                     {
+                                        shared.services = p.rows.clone();
+                                        shared.service_state_counts = p.counts;
+
                                         let mut s = last_snapshot.take().unwrap_or_default();
                                         s.services = p.rows.clone();
                                         s.service_state_counts = p.counts;
