@@ -129,18 +129,16 @@ impl Scheduler {
 
             let mut last_snapshot: Option<Snapshot> = None;
 
+            let mut current_is_visible = collector.is_visible(&visibility_rx.borrow());
+            let mut current_interval = if current_is_visible {
+                normal_interval
+            } else {
+                tokio::time::Duration::from_secs(30)
+            };
+
+            let mut timer = tokio::time::interval(current_interval);
+
             loop {
-                let active_tab = visibility_rx.borrow().clone();
-                let is_visible = collector.is_visible(&active_tab);
-                let interval = if is_visible {
-                    normal_interval
-                } else {
-                    tokio::time::Duration::from_secs(30)
-                };
-
-                let mut timer = tokio::time::interval(interval);
-                timer.tick().await; // Skip first immediate tick
-
                 tokio::select! {
                     _ = task_token.cancelled() => {
                         break;
@@ -156,7 +154,7 @@ impl Scheduler {
                                         && let Some(rows) = payload.downcast_ref::<Vec<crate::collectors::containers::ContainerRow>>()
                                     {
                                         shared.containers = rows.clone();
-                                        
+
                                         let mut s = last_snapshot.take().unwrap_or_default();
                                         s.containers = rows.clone();
                                         last_snapshot = Some(s);
@@ -186,10 +184,104 @@ impl Scheduler {
                         }
                     }
                     _ = visibility_rx.changed() => {
-                        // Restart loop with new interval
+                        let active_tab = {
+                            let val = visibility_rx.borrow_and_update();
+                            val.clone()
+                        };
+                        let is_visible = collector.is_visible(&active_tab);
+                        if is_visible != current_is_visible {
+                            current_is_visible = is_visible;
+                            current_interval = if current_is_visible {
+                                normal_interval
+                            } else {
+                                tokio::time::Duration::from_secs(30)
+                            };
+                            timer = tokio::time::interval(current_interval);
+                        }
                     }
                 }
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::collectors::{CollectorMeta, CollectorOutput, RefreshStrategy, Snapshot, CollectorError};
+    use crate::collectors::provider::CommandProvider;
+    use async_trait::async_trait;
+    use std::time::Duration;
+    use tokio::time::timeout;
+
+    struct MockCollector {
+        id: &'static str,
+    }
+
+    #[async_trait]
+    impl Collector for MockCollector {
+        fn metadata(&self) -> CollectorMeta {
+            CollectorMeta {
+                id: self.id,
+                name: self.id,
+                strategy: RefreshStrategy::Fixed(Duration::from_millis(10)),
+                priority: 1,
+            }
+        }
+        async fn collect(&self, _: &dyn CommandProvider, _: Option<&Snapshot>) -> Result<CollectorOutput, CollectorError> {
+            Ok(CollectorOutput {
+                collector_id: self.id,
+                payload: None,
+                error: None,
+            })
+        }
+    }
+
+    struct MockProvider;
+    #[async_trait]
+    impl CommandProvider for MockProvider {
+        async fn run(&self, _command: &str, _args: &[&str]) -> anyhow::Result<crate::collectors::provider::CommandOutput> {
+            Ok(crate::collectors::provider::CommandOutput::default())
+        }
+    }
+
+    #[tokio::test]
+    async fn test_scheduler_visibility_update() {
+        let provider = Arc::new(MockProvider);
+        let (mut scheduler, mut output_rx, _cmd_tx) = Scheduler::new(provider);
+        
+        let collector = Arc::new(MockCollector { id: "test" });
+        scheduler.add_collector(collector.clone());
+        
+        let snapshot = Arc::new(RwLock::new(Snapshot::default()));
+        let shutdown_token = CancellationToken::new();
+        let shutdown_token_clone = shutdown_token.clone();
+        
+        let visibility_tx = scheduler.visibility_tx.clone();
+        
+        let _handle = tokio::spawn(async move {
+            scheduler.run(snapshot, shutdown_token_clone).await;
+        });
+
+        // Initially visible (Overview)
+        let first = timeout(Duration::from_millis(100), output_rx.recv()).await;
+        assert!(first.is_ok());
+
+        // Change visibility to something else (e.g. "Other")
+        visibility_tx.send("Other".to_string()).unwrap();
+        
+        // Recreating the timer causes an immediate tick. Consume it.
+        let _ = timeout(Duration::from_millis(100), output_rx.recv()).await;
+
+        // Now it should wait for the new 30s interval.
+        let second = timeout(Duration::from_millis(100), output_rx.recv()).await;
+        assert!(second.is_err(), "Should timeout because interval is now 30s");
+
+        // Change back to visible ("test")
+        visibility_tx.send("test".to_string()).unwrap();
+        let third = timeout(Duration::from_millis(100), output_rx.recv()).await;
+        assert!(third.is_ok(), "Should collect quickly after becoming visible (immediate tick)");
+
+        shutdown_token.cancel();
     }
 }
