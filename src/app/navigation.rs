@@ -1,8 +1,11 @@
-use crate::app::{App, Tab, ProcessViewMode, ProcessViewRow, LogLevelFilter, LogSourceFilter, ConnectionStateFilter};
-use crate::collectors::{Snapshot, ProcessRow, ConnectionRow};
+use crate::app::{
+    App, ConnectionStateFilter, LogLevelFilter, LogSourceFilter, ProcessViewMode, ProcessViewRow,
+    Tab,
+};
 use crate::cli::{ProcessSort, ServiceState};
-use std::collections::{HashMap, HashSet};
+use crate::collectors::{ConnectionRow, ProcessRow, Snapshot};
 use regex::Regex;
+use std::collections::{HashMap, HashSet};
 
 impl App {
     pub(crate) fn cycle_process_sort(&mut self) {
