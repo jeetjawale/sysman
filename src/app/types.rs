@@ -1,6 +1,6 @@
-use std::collections::{VecDeque, HashMap};
 use crate::collectors::{self, ProcessRow};
 use crate::config::Config;
+use std::collections::{HashMap, VecDeque};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Tab {

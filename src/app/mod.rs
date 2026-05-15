@@ -1,7 +1,7 @@
 use crate::animation::AnimationManager;
 use crate::collectors::{
-    ConnectionRow, DiskIoCounters, DiskIoRow, ProcessNetRow, Snapshot,
-    provider::CommandProvider, RealProvider,
+    ConnectionRow, DiskIoCounters, DiskIoRow, ProcessNetRow, RealProvider, Snapshot,
+    provider::CommandProvider,
 };
 use crate::theme::{Theme, default_theme, parse_color};
 use crate::ui;
@@ -22,10 +22,10 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use sysinfo::Networks;
 
-mod types;
-mod navigation;
 mod actions;
+mod navigation;
 mod refresh;
+mod types;
 
 pub(crate) use types::*;
 

@@ -1,10 +1,10 @@
-use crate::app::{App, Snapshot, Tab, NetworkInterfaceView, HISTORY_CAPACITY};
+use crate::app::types::{DiskScanEvent, average_gpu_metric, is_error_line, push_history_value};
+use crate::app::{App, HISTORY_CAPACITY, NetworkInterfaceView, Snapshot, Tab};
 use crate::collectors::{self, CollectionFilter};
-use std::sync::Arc;
-use std::time::Instant;
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use crate::app::types::{push_history_value, average_gpu_metric, is_error_line, DiskScanEvent};
+use std::sync::Arc;
 use std::sync::mpsc;
+use std::time::Instant;
 
 impl App {
     pub(crate) fn poll_scheduler(&mut self) {
