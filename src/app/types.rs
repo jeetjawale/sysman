@@ -1,0 +1,172 @@
+use std::collections::{VecDeque, HashMap};
+use crate::collectors::{self, ProcessRow};
+use crate::config::Config;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Tab {
+    #[default]
+    Overview,
+    Cpu,
+    Memory,
+    Processes,
+    Containers,
+    Network,
+    Disk,
+    Gpu,
+    Services,
+    Logs,
+    Hardware,
+    Help,
+}
+
+#[derive(Default)]
+pub(crate) struct HistoryStore {
+    pub cpu_total: VecDeque<u64>,
+    pub cpu_temp: VecDeque<u64>,
+    pub memory_used: VecDeque<u64>,
+    pub swap_used: VecDeque<u64>,
+    pub network_rx: VecDeque<u64>,
+    pub network_tx: VecDeque<u64>,
+    pub per_core: Vec<VecDeque<u64>>,
+    pub network_chart_rx: Vec<(f64, f64)>,
+    pub network_chart_tx: Vec<(f64, f64)>,
+    pub process_cpu: HashMap<String, VecDeque<u64>>,
+    pub gpu_util: VecDeque<u64>,
+    pub gpu_vram: VecDeque<u64>,
+    pub gpu_temp: VecDeque<u64>,
+    pub gpu_power: VecDeque<u64>,
+    pub gpu_fan: VecDeque<u64>,
+}
+
+#[derive(Clone)]
+pub(crate) struct NetworkInterfaceView {
+    pub name: String,
+    pub addresses: String,
+    pub state: String,
+    pub mac: String,
+    pub mtu: String,
+    pub rx_rate: u64,
+    pub tx_rate: u64,
+    pub total_rx: u64,
+    pub total_tx: u64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProcessViewMode {
+    Flat,
+    Tree,
+    User,
+    Service,
+    Container,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LogLevelFilter {
+    All,
+    Error,
+    Warn,
+    Info,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LogSourceFilter {
+    All,
+    Journal,
+    Syslog,
+    Dmesg,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ConnectionStateFilter {
+    All,
+    Established,
+    Listen,
+    Closing,
+    Suspicious,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct ProcessViewRow<'a> {
+    pub process: &'a ProcessRow,
+    pub depth: usize,
+}
+
+#[derive(Clone)]
+pub(crate) struct MemoryLeakSuspect {
+    pub pid: String,
+    pub name: String,
+    pub current_memory: u64,
+    pub growth_rate: u64,
+    pub streak: u8,
+}
+
+pub(crate) enum DiskScanEvent {
+    Progress(String),
+    Complete {
+        mount: String,
+        dir_rows: Vec<(String, u64)>,
+        large_rows: Vec<(String, u64)>,
+    },
+    Failed(String),
+}
+
+#[derive(Clone)]
+pub(crate) struct SettingsState {
+    pub working_config: Config,
+    pub selected_index: usize,
+}
+
+pub(crate) const HISTORY_CAPACITY: usize = 60;
+
+// -- Helpers -----------------------------------------------------------
+
+pub(crate) fn push_history_value(history: &mut VecDeque<u64>, value: u64) {
+    if history.len() >= HISTORY_CAPACITY {
+        history.pop_front();
+    }
+    history.push_back(value);
+}
+
+pub(crate) fn average_gpu_metric(
+    devices: &[collectors::host::GpuRuntimeDevice],
+    metric: impl Fn(&collectors::host::GpuRuntimeDevice) -> Option<f64>,
+) -> Option<f64> {
+    let mut total = 0.0;
+    let mut count = 0usize;
+    for device in devices {
+        if let Some(value) = metric(device) {
+            total += value;
+            count += 1;
+        }
+    }
+    (count > 0).then_some(total / count as f64)
+}
+
+pub(crate) fn logs_matches_level(line: &str, level: LogLevelFilter) -> bool {
+    let lower = line.to_ascii_lowercase();
+    let is_error = lower.contains("error")
+        || lower.contains(" err ")
+        || lower.contains("failed")
+        || lower.contains("panic")
+        || lower.contains("fatal")
+        || lower.contains("crit");
+    let is_warn = lower.contains("warn");
+    let is_info = lower.contains("info");
+
+    match level {
+        LogLevelFilter::All => true,
+        LogLevelFilter::Error => is_error,
+        LogLevelFilter::Warn => is_warn,
+        LogLevelFilter::Info => is_info,
+    }
+}
+
+pub(crate) fn is_error_line(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    lower.contains("error")
+        || lower.contains(" err ")
+        || lower.contains("failed")
+        || lower.contains("panic")
+        || lower.contains("fatal")
+        || lower.contains("crit")
+}
