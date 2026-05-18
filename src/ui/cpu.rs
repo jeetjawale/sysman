@@ -7,57 +7,86 @@ use ratatui::{
 };
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
+    let show_details = area.height >= 30;
+    let show_trends = area.height >= 25;
+
+    let mut vertical_constraints = vec![];
+    if show_details {
+        vertical_constraints.push(Constraint::Length(6)); // Metric cards
+    } else {
+        vertical_constraints.push(Constraint::Length(4)); // Compressed Metric
+    }
+    if show_trends {
+        vertical_constraints.push(Constraint::Length(6)); // Sparklines
+    }
+    vertical_constraints.push(Constraint::Min(8)); // Core grid
+
     let sections = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(6),
-            Constraint::Length(6),
-            Constraint::Min(10),
-        ])
+        .constraints(vertical_constraints)
         .split(area);
 
-    let top = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage(30),
-            Constraint::Percentage(23),
-            Constraint::Percentage(23),
-            Constraint::Percentage(24),
-        ])
-        .split(sections[0]);
+    if show_details {
+        let top = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([
+                Constraint::Percentage(30),
+                Constraint::Percentage(23),
+                Constraint::Percentage(23),
+                Constraint::Percentage(24),
+            ])
+            .split(sections[0]);
 
-    frame.render_widget(
-        widgets::gauge_card(
+        frame.render_widget(
+            widgets::gauge_card(
+                &app.theme,
+                "CPU Usage",
+                snapshot.cpu_usage as f64,
+                &format!("{:.1}% total", snapshot.cpu_usage),
+                app.theme.status_info,
+                app.animation_frame,
+            ),
+            top[0],
+        );
+        frame.render_widget(frequency_panel(app, snapshot), top[1]);
+        frame.render_widget(scheduler_panel(app, snapshot), top[2]);
+        frame.render_widget(thermal_panel(app, snapshot), top[3]);
+    } else {
+        // Compressed header for small screens
+        let label = format!("{:.1}%", snapshot.cpu_usage);
+        let gauge = widgets::gauge_card(
             &app.theme,
-            "CPU Usage",
+            "CPU",
             snapshot.cpu_usage as f64,
-            &format!("{:.1}% total", snapshot.cpu_usage),
+            &label,
             app.theme.status_info,
             app.animation_frame,
-        ),
-        top[0],
-    );
-    frame.render_widget(frequency_panel(app, snapshot), top[1]);
-    frame.render_widget(scheduler_panel(app, snapshot), top[2]);
-    frame.render_widget(thermal_panel(app, snapshot), top[3]);
+        );
+        frame.render_widget(gauge, sections[0]);
+    }
 
-    let trends = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-        .split(sections[1]);
-    frame.render_widget(
-        widgets::spark_panel(
-            &app.theme,
-            "CPU % History",
-            &app.histories.cpu_total,
-            app.theme.status_info,
-            app.animation_frame,
-        ),
-        trends[0],
-    );
-    frame.render_widget(temperature_history_panel(app), trends[1]);
+    let core_grid_area = if show_trends {
+        let trends = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+            .split(sections[1]);
+        frame.render_widget(
+            widgets::spark_panel(
+                &app.theme,
+                "CPU % History",
+                &app.histories.cpu_total,
+                app.theme.status_info,
+                app.animation_frame,
+            ),
+            trends[0],
+        );
+        frame.render_widget(temperature_history_panel(app), trends[1]);
+        sections[2]
+    } else {
+        sections[1]
+    };
 
-    render_per_core_grid(frame, sections[2], app, snapshot);
+    render_per_core_grid(frame, core_grid_area, app, snapshot);
 }
 
 fn frequency_panel(app: &App, snapshot: &Snapshot) -> Paragraph<'static> {
