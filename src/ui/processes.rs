@@ -11,7 +11,6 @@ use ratatui::{
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
     // Rebuild process label cache early to avoid Box::leak
-    // Collect names first, then drop the view rows reference
     let names: Vec<String> = {
         let rows = app.process_view_rows(snapshot);
         rows.iter()
@@ -24,37 +23,58 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
 
     let view_rows = app.process_view_rows(snapshot);
 
+    // Responsive: decide layout based on terminal size
+    let show_sidebar = area.width >= 110;
+    let show_header = area.height >= 25;
+
+    let constraints = if show_header {
+        vec![Constraint::Length(4), Constraint::Min(10)]
+    } else {
+        vec![Constraint::Min(10)]
+    };
+
     let sections = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(4), Constraint::Min(10)])
+        .constraints(constraints)
         .split(area);
 
-    // -- Header: sort + filter info ----------------------------------------
-    let header = Paragraph::new(vec![
-        widgets::kv_line(
-            &app.theme,
-            "Sort",
-            widgets::process_sort_label(app.process_sort),
-        ),
-        widgets::kv_line(
-            &app.theme,
-            "Filter",
-            if app.process_filter.is_empty() {
-                "none"
-            } else {
-                &app.process_filter
-            },
-        ),
-        widgets::kv_line(&app.theme, "View", app.process_view_label()),
-    ])
-    .block(widgets::block(&app.theme, "Process Controls"));
-    frame.render_widget(header, sections[0]);
+    let body_area = if show_header {
+        // -- Header: sort + filter info ----------------------------------------
+        let header = Paragraph::new(vec![
+            widgets::kv_line(
+                &app.theme,
+                "Sort",
+                widgets::process_sort_label(app.process_sort),
+            ),
+            widgets::kv_line(
+                &app.theme,
+                "Filter",
+                if app.process_filter.is_empty() {
+                    "none"
+                } else {
+                    &app.process_filter
+                },
+            ),
+            widgets::kv_line(&app.theme, "View", app.process_view_label()),
+        ])
+        .block(widgets::block(&app.theme, "Process Controls"));
+        frame.render_widget(header, sections[0]);
+        sections[1]
+    } else {
+        sections[0]
+    };
 
     // -- Body: table + sidebar ---------------------------------------------
-    let bottom = Layout::default()
+    let body_constraints = if show_sidebar {
+        vec![Constraint::Percentage(72), Constraint::Percentage(28)]
+    } else {
+        vec![Constraint::Percentage(100)]
+    };
+
+    let body = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(72), Constraint::Percentage(28)])
-        .split(sections[1]);
+        .constraints(body_constraints)
+        .split(body_area);
 
     let mut table_state = TableState::default();
     table_state.select(Some(app.process_scroll));
@@ -63,9 +83,9 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
             app,
             &view_rows,
             app.process_scroll,
-            widgets::visible_rows(bottom[0], 4),
+            widgets::visible_rows(body[0], 4),
         ),
-        bottom[0],
+        body[0],
         &mut table_state,
     );
 
@@ -74,51 +94,53 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
         .track_style(Style::default().fg(app.theme.border));
     let mut scrollbar_state = ScrollbarState::new(view_rows.len())
         .position(app.process_scroll)
-        .viewport_content_length(widgets::visible_rows(bottom[0], 4));
-    frame.render_stateful_widget(scrollbar, bottom[0], &mut scrollbar_state);
+        .viewport_content_length(widgets::visible_rows(body[0], 4));
+    frame.render_stateful_widget(scrollbar, body[0], &mut scrollbar_state);
 
-    // -- Sidebar -----------------------------------------------------------
-    let sidebar = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(6), // Stats
-            Constraint::Min(6),    // Memory Chart
-            Constraint::Min(10),   // Details
-            Constraint::Min(8),    // Guidance
-        ])
-        .split(bottom[1]);
+    if show_sidebar {
+        // -- Sidebar -----------------------------------------------------------
+        let sidebar = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(6), // Stats
+                Constraint::Min(6),    // Memory Chart
+                Constraint::Min(10),   // Details
+                Constraint::Min(8),    // Guidance
+            ])
+            .split(body[1]);
 
-    frame.render_widget(process_stats(app, snapshot, view_rows.len()), sidebar[0]);
+        frame.render_widget(process_stats(app, snapshot, view_rows.len()), sidebar[0]);
 
-    // Build process memory barchart using cached labels
-    let process_memory_data: Vec<(&str, u64)> = app
-        .process_chart_labels
-        .iter()
-        .zip(view_rows.iter().take(5))
-        .map(|(label, row)| (label.as_str(), row.process.memory / (1024 * 1024)))
-        .collect();
+        // Build process memory barchart using cached labels
+        let process_memory_data: Vec<(&str, u64)> = app
+            .process_chart_labels
+            .iter()
+            .zip(view_rows.iter().take(5))
+            .map(|(label, row)| (label.as_str(), row.process.memory / (1024 * 1024)))
+            .collect();
 
-    // Safety: ratatui BarChart Horizontal panics if area.width < max_label_width + 1
-    // We truncated labels to 10, so we need at least 12 width.
-    if !process_memory_data.is_empty() && sidebar[1].height > 2 && sidebar[1].width > 12 {
-        let process_memory_widget = BarChart::default()
-            .block(widgets::block(&app.theme, "Top Memory (MB)"))
-            .data(&process_memory_data)
-            .bar_width(1)
-            .bar_gap(0)
-            .bar_style(Style::default().fg(app.theme.status_info))
-            .value_style(
-                Style::default()
-                    .fg(app.theme.text_primary)
-                    .add_modifier(Modifier::BOLD),
-            )
-            .direction(Direction::Horizontal)
-            .label_style(Style::default().fg(app.theme.text_secondary));
-        frame.render_widget(process_memory_widget, sidebar[1]);
+        // Safety: ratatui BarChart Horizontal panics if area.width < max_label_width + 1
+        // We truncated labels to 10, so we need at least 12 width.
+        if !process_memory_data.is_empty() && sidebar[1].height > 2 && sidebar[1].width > 12 {
+            let process_memory_widget = BarChart::default()
+                .block(widgets::block(&app.theme, "Top Memory (MB)"))
+                .data(&process_memory_data)
+                .bar_width(1)
+                .bar_gap(0)
+                .bar_style(Style::default().fg(app.theme.status_info))
+                .value_style(
+                    Style::default()
+                        .fg(app.theme.text_primary)
+                        .add_modifier(Modifier::BOLD),
+                )
+                .direction(Direction::Horizontal)
+                .label_style(Style::default().fg(app.theme.text_secondary));
+            frame.render_widget(process_memory_widget, sidebar[1]);
+        }
+
+        frame.render_widget(process_details_panel(app, snapshot), sidebar[2]);
+        frame.render_widget(process_guidance(app, snapshot), sidebar[3]);
     }
-
-    frame.render_widget(process_details_panel(app, snapshot), sidebar[2]);
-    frame.render_widget(process_guidance(app, snapshot), sidebar[3]);
 }
 
 // ---------------------------------------------------------------------------

@@ -11,16 +11,27 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
     let alerts = active_alerts(app, snapshot);
     let health_score = system_health_score(app, snapshot, alerts.len());
 
+    // Responsive: decide if we show sparklines based on height
+    let show_sparklines = area.height >= 25;
+
+    let constraints = if show_sparklines {
+        vec![
+            Constraint::Length(6), // Metric cards
+            Constraint::Length(8), // Sparklines
+            Constraint::Min(8),    // Details
+        ]
+    } else {
+        vec![
+            Constraint::Length(6), // Metric cards
+            Constraint::Min(10),   // Details (Skip sparklines)
+        ]
+    };
+
     let sections = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(6),
-            Constraint::Length(9),
-            Constraint::Min(10),
-        ])
+        .constraints(constraints)
         .split(area);
 
-    // -- Top: metric cards with enhanced styling ----
     let metrics = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([
@@ -137,53 +148,66 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
         metrics[5],
     );
 
-    // -- Middle: sparklines + network chart with better spacing --------
-    let middle = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage(33),
-            Constraint::Percentage(33),
-            Constraint::Percentage(34),
-        ])
-        .split(sections[1]);
+    let details_area = if show_sparklines {
+        // -- Middle: sparklines + network chart with better spacing --------
+        let middle = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([
+                Constraint::Percentage(33),
+                Constraint::Percentage(33),
+                Constraint::Percentage(34),
+            ])
+            .split(sections[1]);
 
-    frame.render_widget(
-        widgets::spark_panel(
-            &app.theme,
-            "CPU Trend",
-            &app.histories.cpu_total,
-            app.theme.status_info,
-            app.animation_frame,
-        ),
-        middle[0],
-    );
+        frame.render_widget(
+            widgets::spark_panel(
+                &app.theme,
+                "CPU Trend",
+                &app.histories.cpu_total,
+                app.theme.status_info,
+                app.animation_frame,
+            ),
+            middle[0],
+        );
 
-    frame.render_widget(
-        widgets::spark_panel(
-            &app.theme,
-            "Memory Trend",
-            &app.histories.memory_used,
-            app.theme.status_warn,
-            app.animation_frame,
-        ),
-        middle[1],
-    );
+        frame.render_widget(
+            widgets::spark_panel(
+                &app.theme,
+                "Memory Trend",
+                &app.histories.memory_used,
+                app.theme.status_warn,
+                app.animation_frame,
+            ),
+            middle[1],
+        );
 
-    frame.render_widget(network_chart(app), middle[2]);
+        frame.render_widget(network_chart(app), middle[2]);
+        sections[2]
+    } else {
+        sections[1]
+    };
 
     // -- Bottom: overview previews with enhanced layout --------
-    let bottom = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
+    let bottom_constraints = if area.width > 120 {
+        vec![
             Constraint::Percentage(34),
             Constraint::Percentage(33),
             Constraint::Percentage(33),
-        ])
-        .split(sections[2]);
+        ]
+    } else {
+        vec![Constraint::Percentage(50), Constraint::Percentage(50)]
+    };
+
+    let bottom = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints(bottom_constraints)
+        .split(details_area);
 
     frame.render_widget(overview(app, snapshot, &alerts, health_score), bottom[0]);
     frame.render_widget(top_offenders(app, snapshot, &app.theme), bottom[1]);
-    frame.render_widget(network_preview(app, snapshot), bottom[2]);
+    if area.width > 120 {
+        frame.render_widget(network_preview(app, snapshot), bottom[2]);
+    }
 }
 
 // ---------------------------------------------------------------------------
