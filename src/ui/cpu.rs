@@ -188,19 +188,18 @@ fn render_per_core_grid(frame: &mut Frame, area: Rect, app: &App, snapshot: &Sna
                 .cloned()
                 .unwrap_or_default();
             let data: Vec<u64> = history.iter().copied().collect();
+            let core_val = snapshot
+                .cpu_per_core
+                .get(core_index)
+                .copied()
+                .unwrap_or(0.0);
             frame.render_widget(
                 Sparkline::default()
                     .block(widgets::block(
                         &app.theme,
-                        &format!(
-                            "Core {}  {:.1}%",
-                            core_index, snapshot.cpu_per_core[core_index]
-                        ),
+                        &format!("Core {}  {:.1}%", core_index, core_val),
                     ))
-                    .style(Style::default().fg(widgets::status_color(
-                        &app.theme,
-                        snapshot.cpu_per_core[core_index] as f64,
-                    )))
+                    .style(Style::default().fg(widgets::status_color(&app.theme, core_val as f64)))
                     .data(&data)
                     .max(100),
                 *cell,

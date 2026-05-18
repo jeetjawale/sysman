@@ -130,11 +130,15 @@ impl App {
     }
 
     pub(crate) async fn kill_selected_connection(&mut self) {
-        let Some(conn) = self.selected_connection() else {
+        let conn = {
+            let snapshot = self.snapshot.read().unwrap();
+            self.selected_connection(&snapshot).cloned()
+        };
+        let Some(conn) = conn else {
             self.status_line = "No connection selected".into();
             return;
         };
-        match collectors::netstat::kill_connection(self.provider.as_ref(), conn).await {
+        match collectors::netstat::kill_connection(self.provider.as_ref(), &conn).await {
             Ok(msg) => {
                 self.status_line = msg;
                 self.refresh().await;
@@ -146,7 +150,11 @@ impl App {
     }
 
     pub(crate) async fn block_selected_remote_ip(&mut self) {
-        let Some(conn) = self.selected_connection() else {
+        let conn = {
+            let snapshot = self.snapshot.read().unwrap();
+            self.selected_connection(&snapshot).cloned()
+        };
+        let Some(conn) = conn else {
             self.status_line = "No connection selected".into();
             return;
         };

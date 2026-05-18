@@ -183,7 +183,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
 
     frame.render_widget(overview(app, snapshot, &alerts, health_score), bottom[0]);
     frame.render_widget(top_offenders(app, snapshot, &app.theme), bottom[1]);
-    frame.render_widget(network_preview(app), bottom[2]);
+    frame.render_widget(network_preview(app, snapshot), bottom[2]);
 }
 
 // ---------------------------------------------------------------------------
@@ -281,7 +281,7 @@ fn overview(
         .wrap(Wrap { trim: true })
 }
 
-fn top_offenders(app: &App, snapshot: &Snapshot, theme: &Theme) -> Paragraph<'static> {
+fn top_offenders(_app: &App, snapshot: &Snapshot, theme: &Theme) -> Paragraph<'static> {
     let mut lines: Vec<Line> = Vec::new();
 
     let (cpu_offender, mem_offender) = collectors::procs::find_top_offenders(&snapshot.processes);
@@ -326,7 +326,7 @@ fn top_offenders(app: &App, snapshot: &Snapshot, theme: &Theme) -> Paragraph<'st
         ]));
     }
 
-    let top_disk = app
+    let top_disk = snapshot
         .disk_io_rows
         .iter()
         .max_by_key(|row| row.read_bps + row.write_bps);
@@ -342,7 +342,7 @@ fn top_offenders(app: &App, snapshot: &Snapshot, theme: &Theme) -> Paragraph<'st
         ]));
     }
 
-    let top_net = app
+    let top_net = snapshot
         .network_process_rows
         .iter()
         .max_by_key(|row| row.rx_bps + row.tx_bps);
@@ -360,7 +360,7 @@ fn top_offenders(app: &App, snapshot: &Snapshot, theme: &Theme) -> Paragraph<'st
     Paragraph::new(lines).block(widgets::block(theme, "Top Offenders"))
 }
 
-fn network_preview(app: &App) -> Paragraph<'static> {
+fn network_preview(app: &App, snapshot: &Snapshot) -> Paragraph<'static> {
     let mut lines = Vec::new();
     for iface in app.interfaces.iter().take(4) {
         let status_color = if iface.rx_rate + iface.tx_rate > 1_000_000 {
@@ -389,7 +389,7 @@ fn network_preview(app: &App) -> Paragraph<'static> {
     lines.push(Line::from(""));
     lines.push(Line::from(format!(
         "Connections: {}",
-        app.connections.len()
+        snapshot.connections.len()
     )));
     Paragraph::new(lines).block(widgets::block(&app.theme, "Network Preview"))
 }

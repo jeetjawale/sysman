@@ -1,8 +1,5 @@
 use crate::animation::AnimationManager;
-use crate::collectors::{
-    ConnectionRow, DiskIoCounters, DiskIoRow, ProcessNetRow, RealProvider, Snapshot,
-    provider::CommandProvider,
-};
+use crate::collectors::{RealProvider, Snapshot, provider::CommandProvider};
 use crate::theme::{Theme, default_theme, parse_color};
 use crate::ui;
 use anyhow::Result;
@@ -130,11 +127,6 @@ pub(crate) struct App {
     pub histories: HistoryStore,
     pub networks: Networks,
     pub interfaces: Vec<NetworkInterfaceView>,
-    pub connections: Vec<ConnectionRow>,
-    pub network_process_rows: Vec<ProcessNetRow>,
-    pub network_process_counters: HashMap<u32, (u64, u64)>,
-    pub disk_io_rows: Vec<DiskIoRow>,
-    pub disk_io_counters: DiskIoCounters,
     pub dir_scan_rows: Vec<(String, u64)>,
     pub dir_scan_target: Option<String>,
     pub dir_scan_depth: usize,
@@ -142,7 +134,6 @@ pub(crate) struct App {
     pub disk_scan_in_progress: bool,
     pub disk_scan_progress: Option<String>,
     pub disk_scan_started_at: Option<Instant>,
-    pub smart_health_rows: Vec<crate::collectors::SmartHealthRow>,
     pub logs_journal: Vec<String>,
     pub logs_syslog: Vec<String>,
     pub logs_dmesg: Vec<String>,
@@ -168,7 +159,6 @@ pub(crate) struct App {
     pub settings_open: bool,
     pub(crate) settings_state: Option<SettingsState>,
     pub(crate) sys: sysinfo::System,
-    pub process_cache: crate::collectors::procs::ProcessCache,
     // Cache for BarChart labels to avoid Box::leak
     pub process_chart_labels: Vec<String>,
 
@@ -216,6 +206,7 @@ impl App {
         let provider_for_scheduler = Arc::clone(&provider);
         let (mut scheduler, rx, tx) = crate::collectors::Scheduler::new(provider_for_scheduler);
 
+        scheduler.add_collector(Arc::new(crate::collectors::CoreCollector::new()));
         scheduler.add_collector(Arc::new(crate::collectors::containers::ContainersCollector));
         scheduler.add_collector(Arc::new(crate::collectors::systemd::SystemdCollector));
 
@@ -269,11 +260,6 @@ impl App {
             histories: HistoryStore::default(),
             networks: Networks::new_with_refreshed_list(),
             interfaces: Vec::new(),
-            connections: Vec::new(),
-            network_process_rows: Vec::new(),
-            network_process_counters: HashMap::new(),
-            disk_io_rows: Vec::new(),
-            disk_io_counters: DiskIoCounters::default(),
             dir_scan_rows: Vec::new(),
             dir_scan_target: None,
             dir_scan_depth: 2,
@@ -281,7 +267,6 @@ impl App {
             disk_scan_in_progress: false,
             disk_scan_progress: None,
             disk_scan_started_at: None,
-            smart_health_rows: Vec::new(),
             logs_journal: Vec::new(),
             logs_syslog: Vec::new(),
             logs_dmesg: Vec::new(),
@@ -299,7 +284,6 @@ impl App {
             anim_manager: AnimationManager::new(),
             tab_transition: None,
             sys,
-            process_cache: crate::collectors::procs::ProcessCache::new(),
             process_chart_labels: Vec::new(),
             disk_chart_labels: Vec::new(),
             context_switch_rate: None,

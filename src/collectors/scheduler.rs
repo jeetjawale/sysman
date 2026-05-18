@@ -133,6 +133,8 @@ impl Scheduler {
             };
 
             let mut timer = tokio::time::interval(current_interval);
+            // Don't tick immediately on creation to avoid rapid polling during startup/tabs.
+            timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
             loop {
                 tokio::select! {
@@ -165,6 +167,37 @@ impl Scheduler {
                                         s.services = p.rows.clone();
                                         s.service_state_counts = p.counts;
                                         last_snapshot = Some(s);
+                                    } else if out.collector_id == "core"
+                                        && let Some(snapshot_update) = payload.downcast_ref::<Snapshot>()
+                                    {
+                                        // Update ALL core fields in the shared snapshot
+                                        shared.host = snapshot_update.host.clone();
+                                        shared.uptime = snapshot_update.uptime;
+                                        shared.os = snapshot_update.os.clone();
+                                        shared.kernel = snapshot_update.kernel.clone();
+                                        shared.cpu_usage = snapshot_update.cpu_usage;
+                                        shared.cpu_cores = snapshot_update.cpu_cores;
+                                        shared.cpu_per_core = snapshot_update.cpu_per_core.clone();
+                                        shared.used_memory = snapshot_update.used_memory;
+                                        shared.total_memory = snapshot_update.total_memory;
+                                        shared.available_memory = snapshot_update.available_memory;
+                                        shared.cached_memory = snapshot_update.cached_memory;
+                                        shared.used_swap = snapshot_update.used_swap;
+                                        shared.total_swap = snapshot_update.total_swap;
+                                        shared.process_count = snapshot_update.process_count;
+                                        shared.load_average = snapshot_update.load_average.clone();
+                                        shared.processes = snapshot_update.processes.clone();
+                                        shared.disks = snapshot_update.disks.clone();
+                                        shared.gpu_runtime = snapshot_update.gpu_runtime.clone();
+                                        shared.cpu_runtime = snapshot_update.cpu_runtime.clone();
+                                        shared.memory_runtime = snapshot_update.memory_runtime.clone();
+                                        shared.connections = snapshot_update.connections.clone();
+                                        shared.network_process_rows = snapshot_update.network_process_rows.clone();
+                                        shared.disk_io_rows = snapshot_update.disk_io_rows.clone();
+                                        shared.smart_health_rows = snapshot_update.smart_health_rows.clone();
+                                        shared.log_stats = snapshot_update.log_stats.clone();
+
+                                        last_snapshot = Some(snapshot_update.clone());
                                     }
                                 }
                                 let _ = tx.send(out);
@@ -187,12 +220,19 @@ impl Scheduler {
                         let is_visible = collector.is_visible(&active_tab);
                         if is_visible != current_is_visible {
                             current_is_visible = is_visible;
-                            current_interval = if current_is_visible {
+                            let new_interval = if current_is_visible {
                                 normal_interval
                             } else {
                                 tokio::time::Duration::from_secs(30)
                             };
-                            timer = tokio::time::interval(current_interval);
+
+                            if new_interval != current_interval {
+                                current_interval = new_interval;
+                                let mut new_timer = tokio::time::interval(current_interval);
+                                // Skip the immediate first tick of the new interval to prevent rapid-fire polling
+                                new_timer.tick().await;
+                                timer = new_timer;
+                            }
                         }
                     }
                 }

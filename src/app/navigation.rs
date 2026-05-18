@@ -113,7 +113,11 @@ impl App {
                 self.container_scroll = (self.container_scroll + 1).min(max_scroll);
             }
             Tab::Network => {
-                let max_scroll = self.filtered_connections().len().saturating_sub(1);
+                let max_scroll = {
+                    let snapshot = self.snapshot.read().unwrap();
+                    self.filtered_connections(&snapshot).len()
+                }
+                .saturating_sub(1);
                 self.connection_scroll = (self.connection_scroll + 1).min(max_scroll);
             }
             Tab::Disk => {
@@ -205,7 +209,9 @@ impl App {
                     .saturating_sub(1);
             }
             Tab::Network => {
-                self.connection_scroll = self.filtered_connections().len().saturating_sub(1);
+                let snapshot = self.snapshot.read().unwrap();
+                self.connection_scroll =
+                    self.filtered_connections(&snapshot).len().saturating_sub(1);
             }
             Tab::Disk => {
                 self.disk_scroll = self.snapshot.read().unwrap().disks.len().saturating_sub(1);
@@ -398,8 +404,11 @@ impl App {
         }
     }
 
-    pub(crate) fn selected_connection(&self) -> Option<&ConnectionRow> {
-        let filtered = self.filtered_connections();
+    pub(crate) fn selected_connection<'a>(
+        &self,
+        snapshot: &'a Snapshot,
+    ) -> Option<&'a ConnectionRow> {
+        let filtered = self.filtered_connections(snapshot);
         if filtered.is_empty() {
             return None;
         }
@@ -407,8 +416,12 @@ impl App {
         filtered.get(index).copied()
     }
 
-    pub(crate) fn filtered_connections(&self) -> Vec<&ConnectionRow> {
-        self.connections
+    pub(crate) fn filtered_connections<'a>(
+        &self,
+        snapshot: &'a Snapshot,
+    ) -> Vec<&'a ConnectionRow> {
+        snapshot
+            .connections
             .iter()
             .filter(|conn| self.connection_matches(conn))
             .collect()
