@@ -305,13 +305,19 @@ fn overview(
         .wrap(Wrap { trim: true })
 }
 
-fn top_offenders(_app: &App, snapshot: &Snapshot, theme: &Theme) -> Paragraph<'static> {
+fn top_offenders(app: &App, snapshot: &Snapshot, theme: &Theme) -> Paragraph<'static> {
     let mut lines: Vec<Line> = Vec::new();
 
     let (cpu_offender, mem_offender) = collectors::procs::find_top_offenders(&snapshot.processes);
 
     if let Some(p) = cpu_offender {
-        let reason = if p.cpu > 50.0 { " [SPIKE]" } else { "" };
+        let is_spike = p.cpu >= 50.0;
+        let reason = if is_spike { " [SPIKE]" } else { "" };
+        let reason_color = if is_spike {
+            widgets::critical_pulse(theme.status_error, app.animation_frame)
+        } else {
+            theme.status_error
+        };
         lines.push(Line::from(vec![
             Span::styled("CPU: ", Style::default().fg(theme.text_secondary)),
             Span::raw(format!(
@@ -322,17 +328,19 @@ fn top_offenders(_app: &App, snapshot: &Snapshot, theme: &Theme) -> Paragraph<'s
             Span::styled(
                 reason,
                 Style::default()
-                    .fg(theme.status_error)
+                    .fg(reason_color)
                     .add_modifier(Modifier::BOLD),
             ),
         ]));
     }
 
     if let Some(p) = mem_offender {
-        let reason = if p.memory > 1024 * 1024 * 1024 {
-            " [HEAVY]"
+        let is_heavy = p.memory > 1024 * 1024 * 1024;
+        let reason = if is_heavy { " [HEAVY]" } else { "" };
+        let reason_color = if is_heavy {
+            widgets::critical_pulse(theme.status_warn, app.animation_frame)
         } else {
-            ""
+            theme.status_warn
         };
         lines.push(Line::from(vec![
             Span::styled("Mem: ", Style::default().fg(theme.text_secondary)),
@@ -344,7 +352,7 @@ fn top_offenders(_app: &App, snapshot: &Snapshot, theme: &Theme) -> Paragraph<'s
             Span::styled(
                 reason,
                 Style::default()
-                    .fg(theme.status_warn)
+                    .fg(reason_color)
                     .add_modifier(Modifier::BOLD),
             ),
         ]));

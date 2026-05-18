@@ -213,11 +213,10 @@ impl Scheduler {
                         }
                     }
                     _ = visibility_rx.changed() => {
-                        let active_tab = {
+                        let is_visible = {
                             let val = visibility_rx.borrow_and_update();
-                            val.clone()
+                            collector.is_visible(&val)
                         };
-                        let is_visible = collector.is_visible(&active_tab);
                         if is_visible != current_is_visible {
                             current_is_visible = is_visible;
                             let new_interval = if current_is_visible {
