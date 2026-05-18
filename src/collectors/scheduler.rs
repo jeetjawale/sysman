@@ -315,22 +315,22 @@ mod tests {
         // Change visibility to something else (e.g. "Other")
         visibility_tx.send("Other".to_string()).unwrap();
 
-        // Recreating the timer causes an immediate tick. Consume it.
-        let _ = timeout(Duration::from_millis(100), output_rx.recv()).await;
-
-        // Now it should wait for the new 30s interval.
+        // Stable timer: changing interval no longer triggers an immediate tick.
+        // It will just wait for the next scheduled tick (which is now 30s away).
         let second = timeout(Duration::from_millis(100), output_rx.recv()).await;
         assert!(
             second.is_err(),
-            "Should timeout because interval is now 30s"
+            "Should timeout because interval is now 30s and stable"
         );
 
         // Change back to visible ("test")
         visibility_tx.send("test".to_string()).unwrap();
+        // Since we missed the fast ticks while invisible, and MissedTickBehavior is Delay,
+        // it should tick relative to the switch time.
         let third = timeout(Duration::from_millis(100), output_rx.recv()).await;
         assert!(
             third.is_ok(),
-            "Should collect quickly after becoming visible (immediate tick)"
+            "Should collect quickly after becoming visible due to interval reset"
         );
 
         shutdown_token.cancel();

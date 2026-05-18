@@ -385,4 +385,84 @@ mod tests {
         assert_eq!(truncate("short", 10), "short");
         assert_eq!(truncate("abcdefghijkl", 6), "abcde…");
     }
+
+    #[tokio::test]
+    async fn test_core_collector_compilation_and_metadata() {
+        let collector = CoreCollector::new();
+        let meta = collector.metadata();
+        assert_eq!(meta.id, "core");
+        assert_eq!(meta.priority, 1);
+        assert!(collector.is_visible("Overview"));
+        assert!(collector.is_visible("Any Tab"));
+    }
+
+    #[tokio::test]
+    async fn test_core_collector_collect_cycle() {
+        use crate::collectors::provider::{CommandOutput, MockBehavior, MockProvider};
+        use std::collections::HashMap;
+
+        let mut responses = HashMap::new();
+        // Mock hostname
+        responses.insert(
+            "hostname".to_string(),
+            MockBehavior::Success(CommandOutput {
+                stdout: "test-host\n".into(),
+                stderr: String::new(),
+                success: true,
+            }),
+        );
+        // Mock netstat output (ss -tunapH)
+        responses.insert(
+            "ss -tunapH".to_string(),
+            MockBehavior::Success(CommandOutput {
+                stdout: "tcp ESTAB 0 0 127.0.0.1:8080 127.0.0.1:12345 users:((\"test-proc\",pid=1234,fd=5))\n"
+                    .into(),
+                stderr: String::new(),
+                success: true,
+            }),
+        );
+        // Mock disk info
+        responses.insert(
+            "df -PT".to_string(),
+            MockBehavior::Success(CommandOutput {
+                stdout: "Filesystem Type Size Used Avail Use% Mounted on\n/dev/sda1 ext4 100G 50G 50G 50% /\n"
+                    .into(),
+                stderr: String::new(),
+                success: true,
+            }),
+        );
+
+        let provider = MockProvider { responses };
+        let mut sys = System::new_all();
+        let mut cache = procs::ProcessCache::new();
+        let mut net_counters = HashMap::new();
+        let mut disk_counters = DiskIoCounters::default();
+        let filter = CollectionFilter {
+            medium_lane: true,
+            slow_lane: true,
+            active_tab: crate::app::Tab::Network, // Key: Enable network collection
+        };
+
+        let snapshot = collect_snapshot(
+            &mut sys,
+            &provider,
+            ServiceState::All,
+            200,
+            filter,
+            None,
+            &mut cache,
+            &mut net_counters,
+            &mut disk_counters,
+            1.0,
+        )
+        .await
+        .expect("Snapshot collection failed");
+
+        // Verify async fields
+        assert!(!snapshot.connections.is_empty());
+        assert_eq!(snapshot.connections[0].process_name, "test-proc");
+        assert_eq!(snapshot.connections[0].pid, Some(1234));
+        // Verify disk info (at least one disk present)
+        assert!(!snapshot.disks.is_empty());
+    }
 }
