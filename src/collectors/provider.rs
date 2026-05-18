@@ -70,7 +70,10 @@ impl CommandProvider for RealProvider {
 #[derive(Debug, Clone)]
 pub enum MockBehavior {
     Success(CommandOutput),
-    ExitFailure { stderr: String },
+    ExitFailure {
+        stderr: String,
+    },
+    #[allow(dead_code)]
     Timeout,
 }
 

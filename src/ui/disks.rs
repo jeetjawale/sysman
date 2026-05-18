@@ -73,8 +73,8 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
 
     frame.render_widget(disk_stats(app, snapshot), sidebar[0]);
     frame.render_widget(disk_hotspots(app, snapshot), sidebar[1]);
-    frame.render_widget(disk_io_panel(app), sidebar[2]);
-    frame.render_widget(disk_smart_panel(app), sidebar[3]);
+    frame.render_widget(disk_io_panel(app, snapshot), sidebar[2]);
+    frame.render_widget(disk_smart_panel(app, snapshot), sidebar[3]);
     frame.render_widget(disk_inode_panel(app, snapshot), sidebar[4]);
 
     // Build disk usage barchart using cached labels
@@ -277,9 +277,9 @@ fn disk_guidance(app: &App) -> List<'_> {
         .highlight_style(Style::default().fg(app.theme.brand))
 }
 
-fn disk_io_panel(app: &App) -> Paragraph<'static> {
+fn disk_io_panel(app: &App, snapshot: &Snapshot) -> Paragraph<'static> {
     let mut lines: Vec<Line> = Vec::new();
-    for row in app.disk_io_rows.iter().take(3) {
+    for row in snapshot.disk_io_rows.iter().take(3) {
         lines.push(Line::from(format!(
             "{} r:{} w:{}",
             row.device,
@@ -341,9 +341,9 @@ fn disk_large_files(app: &App) -> Paragraph<'static> {
         .wrap(Wrap { trim: false })
 }
 
-fn disk_smart_panel(app: &App) -> Paragraph<'static> {
+fn disk_smart_panel(app: &App, snapshot: &Snapshot) -> Paragraph<'static> {
     let mut lines: Vec<Line> = Vec::new();
-    for row in app.smart_health_rows.iter().take(3) {
+    for row in snapshot.smart_health_rows.iter().take(3) {
         let status_color = if row.overall.to_ascii_lowercase().contains("pass")
             || row.overall.to_ascii_lowercase().contains("ok")
             || row.overall.to_ascii_lowercase().contains("available")

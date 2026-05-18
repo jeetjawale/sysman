@@ -1,6 +1,7 @@
 use crate::cli::{Command, ProcessSort, ServiceAction, ServiceState};
 use crate::collectors::{self, RealProvider};
 use anyhow::Result;
+use std::collections::HashMap;
 use sysinfo::System;
 
 pub async fn execute(command: Command) -> Result<()> {
@@ -26,14 +27,20 @@ async fn print_summary() -> Result<()> {
         ..Default::default()
     };
     let mut cache = collectors::procs::ProcessCache::default();
+    let limit = 10;
+    let mut net_counters = HashMap::new();
+    let mut disk_counters = collectors::DiskIoCounters::default();
     let snapshot = collectors::collect_snapshot(
         &mut sys,
         &provider,
         ServiceState::Running,
-        10,
+        limit,
         filter,
         None,
         &mut cache,
+        &mut net_counters,
+        &mut disk_counters,
+        1.0,
     )
     .await?;
 

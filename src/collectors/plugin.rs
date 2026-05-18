@@ -35,6 +35,8 @@ pub enum CollectorError {
     CommandFailed { cmd: String, stderr: String },
     #[error("Parse failure: {0}")]
     ParseFailure(String),
+    #[error("Collection failed: {0}")]
+    CollectionFailed(String),
     #[error("Timed out after {0:?}")]
     Timeout(Duration),
 }

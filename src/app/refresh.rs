@@ -1,6 +1,6 @@
 use crate::app::types::{DiskScanEvent, average_gpu_metric, is_error_line, push_history_value};
 use crate::app::{App, HISTORY_CAPACITY, NetworkInterfaceView, Snapshot, Tab};
-use crate::collectors::{self, CollectionFilter};
+use crate::collectors;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -46,101 +46,59 @@ impl App {
 
     pub(crate) async fn refresh(&mut self) {
         let elapsed = self.last_refresh.elapsed().as_secs_f64().max(1.0);
-        let filter = CollectionFilter {
-            medium_lane: self.refresh_count.is_multiple_of(5),
-            slow_lane: self.refresh_count.is_multiple_of(30),
-            active_tab: self.active_tab,
+
+        // Fast lane refresh for essential UI metrics (CPU/Mem/Network rates)
+        // This uses the non-blocking sysinfo refresh.
+        self.sys.refresh_cpu_usage();
+        self.sys.refresh_memory();
+        self.networks.refresh(true);
+
+        let snapshot = {
+            let mut s = self.snapshot.read().unwrap().clone();
+            s.cpu_usage = self.sys.global_cpu_usage();
+            s.used_memory = self.sys.used_memory();
+            s.total_memory = self.sys.total_memory();
+            s.cpu_per_core = self.sys.cpus().iter().map(|cpu| cpu.cpu_usage()).collect();
+            s
         };
 
-        let current_snapshot = self.snapshot.read().unwrap().clone();
-        match collectors::collect_snapshot(
-            &mut self.sys,
-            self.provider.as_ref(),
-            self.service_state_filter,
-            200,
-            filter,
-            Some(&current_snapshot),
-            &mut self.process_cache,
-        )
-        .await
-        {
-            Ok(mut snapshot) => {
-                self.refresh_count += 1;
-                snapshot.processes = collectors::procs::collect_processes(
-                    &self.sys,
-                    200,
-                    self.process_sort,
-                    &mut self.process_cache,
-                );
-                self.service_error =
-                    if snapshot.service_summary.is_none() && cfg!(target_os = "linux") {
-                        Some("Service data unavailable in the current environment".into())
-                    } else {
-                        None
-                    };
+        // UI View Updates (Filtering/History)
+        self.refresh_count += 1;
 
-                self.networks.refresh(true);
-                let interface_addresses =
-                    collectors::netstat::collect_interface_addresses(self.provider.as_ref()).await;
-                let interface_link_details =
-                    collectors::netstat::collect_interface_link_details(self.provider.as_ref())
-                        .await;
-                self.interfaces = self.collect_interface_views(
-                    &interface_addresses,
-                    &interface_link_details,
-                    elapsed,
-                );
-                self.connections =
-                    collectors::netstat::collect_connections(self.provider.as_ref(), 200).await;
-                let max_conn_scroll = self.filtered_connections().len().saturating_sub(1);
-                self.connection_scroll = self.connection_scroll.min(max_conn_scroll);
-                let (process_rows, process_counters) =
-                    collectors::netstat::collect_process_bandwidth(
-                        self.provider.as_ref(),
-                        &self.network_process_counters,
-                        elapsed,
-                        12,
-                    )
-                    .await;
-                self.network_process_rows = process_rows;
-                self.network_process_counters = process_counters;
-                let (io_rows, io_counters) =
-                    collectors::storage::collect_disk_io_rates(&self.disk_io_counters, elapsed);
-                self.disk_io_rows = io_rows;
-                self.disk_io_counters = io_counters;
-                self.smart_health_rows =
-                    collectors::storage::collect_smart_health(self.provider.as_ref(), 8).await;
-                self.push_histories(&snapshot, elapsed);
+        // Process interface views for the Network tab
+        let interface_addresses =
+            collectors::netstat::collect_interface_addresses(self.provider.as_ref()).await;
+        let interface_link_details =
+            collectors::netstat::collect_interface_link_details(self.provider.as_ref()).await;
+        self.interfaces =
+            self.collect_interface_views(&interface_addresses, &interface_link_details, elapsed);
 
-                self.status_line = format!(
-                    "{} | CPU {:.1}% | Mem {:.1}% | RX {} / TX {}",
-                    snapshot.host,
-                    snapshot.cpu_usage,
-                    collectors::percentage(snapshot.used_memory, snapshot.total_memory),
-                    crate::ui::widgets::format_rate(self.total_rx_rate()),
-                    crate::ui::widgets::format_rate(self.total_tx_rate()),
-                );
+        // History pushing
+        self.push_histories(&snapshot, elapsed);
 
-                {
-                    let mut shared = self.snapshot.write().unwrap();
-                    *shared = snapshot;
-                }
+        // Update status line
+        self.status_line = format!(
+            "{} | CPU {:.1}% | Mem {:.1}% | RX {} / TX {}",
+            snapshot.host,
+            snapshot.cpu_usage,
+            collectors::percentage(snapshot.used_memory, snapshot.total_memory),
+            crate::ui::widgets::format_rate(self.total_rx_rate()),
+            crate::ui::widgets::format_rate(self.total_tx_rate()),
+        );
 
-                if self.active_tab == Tab::Services {
-                    self.refresh_selected_service_logs().await;
-                    self.refresh_selected_service_failure_details().await;
-                }
-                if self.active_tab == Tab::Logs || self.active_tab == Tab::Overview {
-                    self.refresh_logs_view().await;
-                }
-                if self.active_tab == Tab::Processes {
-                    self.refresh_selected_process_details().await;
-                }
-                if self.active_tab == Tab::Containers && self.container_view_logs {
-                    self.refresh_selected_container_logs().await;
-                }
-            }
-            Err(error) => self.status_line = format!("Refresh failed: {error}"),
+        // Update background jobs if on relevant tabs
+        if self.active_tab == Tab::Services {
+            self.refresh_selected_service_logs().await;
+            self.refresh_selected_service_failure_details().await;
+        }
+        if self.active_tab == Tab::Logs || self.active_tab == Tab::Overview {
+            self.refresh_logs_view().await;
+        }
+        if self.active_tab == Tab::Processes {
+            self.refresh_selected_process_details().await;
+        }
+        if self.active_tab == Tab::Containers && self.container_view_logs {
+            self.refresh_selected_container_logs().await;
         }
 
         self.last_refresh = Instant::now();

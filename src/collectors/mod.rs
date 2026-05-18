@@ -24,6 +24,7 @@ pub use systemd::{ServiceFailureDetails, ServiceRow, ServiceStateCounts, Service
 
 use crate::cli::{ProcessSort, ServiceState};
 use anyhow::Result;
+use std::collections::HashMap;
 use sysinfo::{ProcessesToUpdate, System};
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -57,6 +58,10 @@ pub struct Snapshot {
     pub hardware: HardwareInfo,
     pub disks: Vec<DiskRow>,
     pub processes: Vec<ProcessRow>,
+    pub connections: Vec<ConnectionRow>,
+    pub network_process_rows: Vec<ProcessNetRow>,
+    pub disk_io_rows: Vec<DiskIoRow>,
+    pub smart_health_rows: Vec<SmartHealthRow>,
     pub services: Vec<ServiceRow>,
     pub service_summary: Option<ServiceSummary>,
     pub service_state_counts: Option<ServiceStateCounts>,
@@ -77,6 +82,7 @@ pub struct LogStats {
 }
 
 /// Collect a full system snapshot for display.
+#[allow(clippy::too_many_arguments)]
 pub async fn collect_snapshot(
     sys: &mut System,
     provider: &dyn CommandProvider,
@@ -85,6 +91,9 @@ pub async fn collect_snapshot(
     filter: CollectionFilter,
     previous: Option<&Snapshot>,
     process_cache: &mut procs::ProcessCache,
+    network_process_counters: &mut HashMap<u32, (u64, u64)>,
+    disk_io_counters: &mut DiskIoCounters,
+    elapsed: f64,
 ) -> Result<Snapshot> {
     sys.refresh_all();
     sys.refresh_processes(ProcessesToUpdate::All, true);
@@ -99,7 +108,38 @@ pub async fn collect_snapshot(
         previous.map(|p| p.disks.clone()).unwrap_or_default()
     };
 
+    let (disk_io_rows, new_disk_io_counters) =
+        storage::collect_disk_io_rates(disk_io_counters, elapsed);
+    *disk_io_counters = new_disk_io_counters;
+
+    let smart_health_rows = if filter.slow_lane || filter.active_tab == crate::app::Tab::Disk {
+        storage::collect_smart_health(provider, 8).await
+    } else {
+        previous
+            .map(|p| p.smart_health_rows.clone())
+            .unwrap_or_default()
+    };
+
     let processes = procs::collect_processes(sys, process_limit, ProcessSort::Cpu, process_cache);
+
+    let connections = if filter.active_tab == crate::app::Tab::Network {
+        netstat::collect_connections(provider, 200).await
+    } else {
+        previous.map(|p| p.connections.clone()).unwrap_or_default()
+    };
+
+    let (network_process_rows, new_net_counters) = if filter.active_tab == crate::app::Tab::Network
+    {
+        netstat::collect_process_bandwidth(provider, network_process_counters, elapsed, 12).await
+    } else {
+        (
+            previous
+                .map(|p| p.network_process_rows.clone())
+                .unwrap_or_default(),
+            network_process_counters.clone(),
+        )
+    };
+    *network_process_counters = new_net_counters;
 
     let services = previous.map(|p| p.services.clone()).unwrap_or_default();
     let service_summary = if cfg!(target_os = "linux") {
@@ -162,12 +202,99 @@ pub async fn collect_snapshot(
         hardware,
         disks,
         processes,
+        connections,
+        network_process_rows,
+        disk_io_rows,
+        smart_health_rows,
         services,
         service_summary,
         service_state_counts,
         containers,
         log_stats,
     })
+}
+
+pub struct CoreCollector {
+    sys: tokio::sync::RwLock<System>,
+    process_cache: tokio::sync::RwLock<procs::ProcessCache>,
+    network_process_counters: tokio::sync::RwLock<HashMap<u32, (u64, u64)>>,
+    disk_io_counters: tokio::sync::RwLock<DiskIoCounters>,
+    last_collection: tokio::sync::RwLock<std::time::Instant>,
+}
+
+impl CoreCollector {
+    pub fn new() -> Self {
+        Self {
+            sys: tokio::sync::RwLock::new(System::new_all()),
+            process_cache: tokio::sync::RwLock::new(procs::ProcessCache::new()),
+            network_process_counters: tokio::sync::RwLock::new(HashMap::new()),
+            disk_io_counters: tokio::sync::RwLock::new(DiskIoCounters::default()),
+            last_collection: tokio::sync::RwLock::new(std::time::Instant::now()),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl Collector for CoreCollector {
+    fn metadata(&self) -> CollectorMeta {
+        CollectorMeta {
+            id: "core",
+            name: "Core Metrics",
+            strategy: RefreshStrategy::Fixed(std::time::Duration::from_secs(1)),
+            priority: 1,
+        }
+    }
+
+    async fn collect(
+        &self,
+        provider: &dyn CommandProvider,
+        previous: Option<&Snapshot>,
+    ) -> Result<CollectorOutput, CollectorError> {
+        let elapsed = {
+            let mut last = self.last_collection.write().await;
+            let now = std::time::Instant::now();
+            let e = now.duration_since(*last).as_secs_f64().max(0.1);
+            *last = now;
+            e
+        };
+
+        let mut sys = self.sys.write().await;
+        let mut process_cache = self.process_cache.write().await;
+        let mut net_counters = self.network_process_counters.write().await;
+        let mut disk_counters = self.disk_io_counters.write().await;
+
+        let filter = CollectionFilter {
+            medium_lane: true, // Core metrics are collected every tick
+            slow_lane: true,
+            active_tab: crate::app::Tab::Overview, // Default to Overview for background collection
+        };
+
+        let snapshot = collect_snapshot(
+            &mut sys,
+            provider,
+            ServiceState::All,
+            200,
+            filter,
+            previous,
+            &mut process_cache,
+            &mut net_counters,
+            &mut disk_counters,
+            elapsed,
+        )
+        .await
+        .map_err(|e| CollectorError::CollectionFailed(e.to_string()))?;
+
+        Ok(CollectorOutput {
+            collector_id: "core",
+            payload: Some(Box::new(snapshot)),
+            error: None,
+        })
+    }
+
+    fn is_visible(&self, _active_tab: &str) -> bool {
+        // Core collector is always "visible" because it gathers essential background data
+        true
+    }
 }
 
 // ---------------------------------------------------------------------------

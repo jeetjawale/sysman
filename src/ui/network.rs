@@ -9,7 +9,7 @@ use ratatui::{
     },
 };
 
-pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) {
+pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -19,7 +19,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
         ])
         .split(area);
 
-    let suspicious_count = app
+    let suspicious_count = snapshot
         .connections
         .iter()
         .filter(|conn| conn.suspicious.is_some())
@@ -61,7 +61,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
         widgets::metric_card(
             &app.theme,
             "Connections",
-            &app.connections.len().to_string(),
+            &snapshot.connections.len().to_string(),
             "ss-style snapshot",
             app.theme.brand,
             app.animation_frame,
@@ -108,7 +108,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
         .constraints([Constraint::Percentage(66), Constraint::Percentage(34)])
         .split(sections[2]);
 
-    let filtered_connections = app.filtered_connections();
+    let filtered_connections = app.filtered_connections(snapshot);
     let mut conn_state = TableState::default();
     conn_state.select(Some(app.connection_scroll));
     frame.render_stateful_widget(
@@ -137,9 +137,12 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
             Constraint::Min(10),
         ])
         .split(bottom[1]);
-    frame.render_widget(process_bandwidth_table(app), sidebar[0]);
-    frame.render_widget(open_ports_panel(app), sidebar[1]);
-    frame.render_widget(network_tools_panel(app), sidebar[2]);
+    frame.render_widget(
+        process_bandwidth_table(app, &snapshot.network_process_rows),
+        sidebar[0],
+    );
+    frame.render_widget(open_ports_panel(app, snapshot), sidebar[1]);
+    frame.render_widget(network_tools_panel(app, snapshot), sidebar[2]);
 }
 
 fn interface_table(app: &App, offset: usize, height: usize) -> Table<'static> {
@@ -297,9 +300,8 @@ fn connection_table(
     ))
 }
 
-fn process_bandwidth_table(app: &App) -> Table<'static> {
-    let rows: Vec<Row> = app
-        .network_process_rows
+fn process_bandwidth_table(app: &App, rows: &[collectors::ProcessNetRow]) -> Table<'static> {
+    let table_rows: Vec<Row> = rows
         .iter()
         .map(|row| {
             Row::new(vec![
@@ -315,7 +317,7 @@ fn process_bandwidth_table(app: &App) -> Table<'static> {
         .collect();
 
     Table::new(
-        rows,
+        table_rows,
         [
             Constraint::Length(8),
             Constraint::Length(16),
@@ -334,10 +336,10 @@ fn process_bandwidth_table(app: &App) -> Table<'static> {
     .block(widgets::block(&app.theme, "Per-Process Bandwidth"))
 }
 
-fn network_tools_panel(app: &App) -> Paragraph<'static> {
+fn network_tools_panel(app: &App, snapshot: &Snapshot) -> Paragraph<'static> {
     let mut lines: Vec<Line> = Vec::new();
 
-    if let Some(conn) = app.selected_connection() {
+    if let Some(conn) = app.selected_connection(snapshot) {
         lines.push(Line::from(format!(
             "Selected: {}",
             collectors::truncate(&conn.remote, 42)
@@ -369,8 +371,8 @@ fn network_tools_panel(app: &App) -> Paragraph<'static> {
         .wrap(Wrap { trim: false })
 }
 
-fn open_ports_panel(app: &App) -> Table<'static> {
-    let rows: Vec<Row> = app
+fn open_ports_panel(app: &App, snapshot: &Snapshot) -> Table<'static> {
+    let rows: Vec<Row> = snapshot
         .connections
         .iter()
         .filter(|conn| conn.state == "LISTEN")
