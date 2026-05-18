@@ -47,6 +47,13 @@ pub fn blend_colors(a: Color, b: Color, t: f32) -> Color {
     }
 }
 
+/// Get a pulsing color for critical alerts
+pub fn critical_pulse(base: Color, frame: u32) -> Color {
+    let t = (frame % 20) as f32 / 20.0;
+    let intensity = (std::f32::consts::PI * t).sin().abs();
+    blend_colors(base, Color::White, intensity * 0.4)
+}
+
 /// Get animated glow color
 pub fn glow_color(base: Color, intensity: f32, frame: u32) -> Color {
     let pulse = breathe(frame);
@@ -140,7 +147,11 @@ pub fn metric_card<'a>(
     color: Color,
     frame: u32,
 ) -> Paragraph<'a> {
-    let glow = glow_color(color, 1.1, frame);
+    let glow = if color == theme.status_error {
+        critical_pulse(color, frame)
+    } else {
+        glow_color(color, 1.1, frame)
+    };
     Paragraph::new(vec![
         Line::from(vec![Span::styled(
             value,
@@ -169,24 +180,16 @@ pub fn gauge_card<'a>(
 ) -> Gauge<'a> {
     let ratio = (value / 100.0).clamp(0.0, 1.0);
     let smooth_color = smooth_status_color(theme, value);
-    let glow = glow_color(smooth_color, 1.0, frame);
-
-    let bar_style = if value >= 90.0 {
-        Style::default()
-            .fg(theme.status_error)
-            .bg(theme.selection_bg)
-            .add_modifier(Modifier::BOLD)
-    } else if value >= 75.0 {
-        Style::default()
-            .fg(theme.status_warn)
-            .bg(theme.selection_bg)
-            .add_modifier(Modifier::BOLD)
+    let pulse_color = if value >= 90.0 {
+        critical_pulse(theme.status_error, frame)
     } else {
-        Style::default()
-            .fg(glow)
-            .bg(theme.selection_bg)
-            .add_modifier(Modifier::BOLD)
+        glow_color(smooth_color, 1.0, frame)
     };
+
+    let bar_style = Style::default()
+        .fg(pulse_color)
+        .bg(theme.selection_bg)
+        .add_modifier(Modifier::BOLD);
 
     Gauge::default()
         .block(block(theme, title))
