@@ -102,11 +102,12 @@ pub async fn collect_snapshot(
     let should_collect_disks = filter.slow_lane
         || filter.active_tab == crate::app::Tab::Disk
         || filter.active_tab == crate::app::Tab::Overview;
-    let disks = if should_collect_disks {
+    let mut disks = if should_collect_disks {
         storage::collect_disks(provider).await
     } else {
         previous.map(|p| p.disks.clone()).unwrap_or_default()
     };
+    disks.sort_by(|a, b| b.usage.total_cmp(&a.usage));
 
     let (disk_io_rows, new_disk_io_counters) =
         storage::collect_disk_io_rates(disk_io_counters, elapsed);

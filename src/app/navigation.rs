@@ -260,9 +260,16 @@ impl App {
                 .collect(),
             ProcessViewMode::User => {
                 let mut grouped = filtered;
+                let mut user_cpu = HashMap::new();
+                for p in &grouped {
+                    *user_cpu.entry(p.user.clone()).or_insert(0.0) += p.cpu;
+                }
                 grouped.sort_by(|a, b| {
-                    a.user
-                        .cmp(&b.user)
+                    let a_total = user_cpu.get(&a.user).unwrap_or(&0.0);
+                    let b_total = user_cpu.get(&b.user).unwrap_or(&0.0);
+                    b_total
+                        .total_cmp(a_total)
+                        .then_with(|| a.user.cmp(&b.user))
                         .then_with(|| b.cpu.total_cmp(&a.cpu))
                         .then_with(|| a.name.cmp(&b.name))
                 });
@@ -273,9 +280,16 @@ impl App {
             }
             ProcessViewMode::Service => {
                 let mut grouped = filtered;
+                let mut service_cpu = HashMap::new();
+                for p in &grouped {
+                    *service_cpu.entry(p.service_group.clone()).or_insert(0.0) += p.cpu;
+                }
                 grouped.sort_by(|a, b| {
-                    a.service_group
-                        .cmp(&b.service_group)
+                    let a_total = service_cpu.get(&a.service_group).unwrap_or(&0.0);
+                    let b_total = service_cpu.get(&b.service_group).unwrap_or(&0.0);
+                    b_total
+                        .total_cmp(a_total)
+                        .then_with(|| a.service_group.cmp(&b.service_group))
                         .then_with(|| b.cpu.total_cmp(&a.cpu))
                         .then_with(|| a.name.cmp(&b.name))
                 });
@@ -286,9 +300,18 @@ impl App {
             }
             ProcessViewMode::Container => {
                 let mut grouped = filtered;
+                let mut container_cpu = HashMap::new();
+                for p in &grouped {
+                    *container_cpu
+                        .entry(p.container_group.clone())
+                        .or_insert(0.0) += p.cpu;
+                }
                 grouped.sort_by(|a, b| {
-                    a.container_group
-                        .cmp(&b.container_group)
+                    let a_total = container_cpu.get(&a.container_group).unwrap_or(&0.0);
+                    let b_total = container_cpu.get(&b.container_group).unwrap_or(&0.0);
+                    b_total
+                        .total_cmp(a_total)
+                        .then_with(|| a.container_group.cmp(&b.container_group))
                         .then_with(|| b.cpu.total_cmp(&a.cpu))
                         .then_with(|| a.name.cmp(&b.name))
                 });

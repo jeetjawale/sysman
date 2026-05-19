@@ -34,17 +34,34 @@ impl crate::collectors::Collector for ContainersCollector {
         provider: &dyn crate::collectors::CommandProvider,
         previous: Option<&crate::collectors::Snapshot>,
     ) -> Result<crate::collectors::CollectorOutput, crate::collectors::CollectorError> {
-        let (rows, error) = match collect_docker(provider).await {
-            Ok(rows) => (rows, None),
+        let rows_result = match collect_docker(provider).await {
+            Ok(rows) => Ok(rows),
             Err(e) => match collect_podman(provider).await {
-                Ok(rows) => (rows, None),
-                Err(pe) => (Vec::new(), Some(format!("Docker: {}\nPodman: {}", e, pe))),
+                Ok(rows) => Ok(rows),
+                Err(pe) => Err(format!("Docker: {}\nPodman: {}", e, pe)),
             },
         };
 
+        let mut rows = match rows_result {
+            Ok(r) => r,
+            Err(e) => {
+                return Ok(crate::collectors::CollectorOutput {
+                    collector_id: "containers",
+                    payload: None,
+                    error: Some(e),
+                });
+            }
+        };
+
+        // Best-effort sort by CPU usage descending
+        rows.sort_by(|a, b| {
+            let a_cpu = a.cpu.trim_end_matches('%').parse::<f64>().unwrap_or(0.0);
+            let b_cpu = b.cpu.trim_end_matches('%').parse::<f64>().unwrap_or(0.0);
+            b_cpu.total_cmp(&a_cpu).then_with(|| a.name.cmp(&b.name))
+        });
+
         let payload = if let Some(prev) = previous
             && prev.containers == rows
-            && error.is_none()
         {
             None
         } else {
@@ -54,7 +71,7 @@ impl crate::collectors::Collector for ContainersCollector {
         Ok(crate::collectors::CollectorOutput {
             collector_id: "containers",
             payload,
-            error,
+            error: None,
         })
     }
 }
@@ -86,17 +103,17 @@ async fn collect_docker(provider: &dyn CommandProvider) -> Result<Vec<ContainerR
             "docker",
             &["ps", "--format", "{{.ID}}|{{.Image}}|{{.Status}}"],
         )
-        .await
-        .map_err(|e| anyhow::anyhow!("Docker ps command failed: {}", e))?;
-    let ps_stdout = ps_output.stdout;
+        .await?;
     let mut ps_info = std::collections::HashMap::new();
-    for line in ps_stdout.lines() {
-        let cols: Vec<&str> = line.split('|').collect();
-        if cols.len() >= 3 {
-            ps_info.insert(
-                cols[0].to_string(),
-                (cols[1].to_string(), cols[2].to_string()),
-            );
+    if ps_output.success {
+        for line in ps_output.stdout.lines() {
+            let parts: Vec<&str> = line.split('|').collect();
+            if parts.len() >= 3 {
+                ps_info.insert(
+                    parts[0].to_string(),
+                    (parts[1].to_string(), parts[2].to_string()),
+                );
+            }
         }
     }
 
@@ -151,17 +168,17 @@ async fn collect_podman(provider: &dyn CommandProvider) -> Result<Vec<ContainerR
             "podman",
             &["ps", "--format", "{{.ID}}|{{.Image}}|{{.Status}}"],
         )
-        .await
-        .map_err(|e| anyhow::anyhow!("Podman ps command failed: {}", e))?;
-    let ps_stdout = ps_output.stdout;
+        .await?;
     let mut ps_info = std::collections::HashMap::new();
-    for line in ps_stdout.lines() {
-        let cols: Vec<&str> = line.split('|').collect();
-        if cols.len() >= 3 {
-            ps_info.insert(
-                cols[0].to_string(),
-                (cols[1].to_string(), cols[2].to_string()),
-            );
+    if ps_output.success {
+        for line in ps_output.stdout.lines() {
+            let parts: Vec<&str> = line.split('|').collect();
+            if parts.len() >= 3 {
+                ps_info.insert(
+                    parts[0].to_string(),
+                    (parts[1].to_string(), parts[2].to_string()),
+                );
+            }
         }
     }
 
@@ -195,27 +212,21 @@ pub async fn act_on_container(
     id: &str,
     action: &str,
 ) -> Result<()> {
-    // Try Docker then Podman
-    if let Ok(output) = provider.run("docker", &[action, id]).await
-        && output.success
-    {
-        return Ok(());
-    }
-
-    let output = provider
-        .run("podman", &[action, id])
-        .await
-        .map_err(|e| anyhow::anyhow!("Podman command failed: {}", e))?;
-
-    if output.success {
-        Ok(())
-    } else {
-        Err(anyhow::anyhow!(
-            "Failed to {} container {}: {}",
-            action,
-            id,
-            output.stderr.trim()
-        ))
+    // Try docker first, then podman
+    let output = provider.run("docker", &[action, id]).await;
+    match output {
+        Ok(out) if out.success => Ok(()),
+        _ => {
+            let out = provider.run("podman", &[action, id]).await?;
+            if out.success {
+                Ok(())
+            } else {
+                Err(anyhow::anyhow!(
+                    "Command failed. Docker/Podman both failed. Stderr: {}",
+                    out.stderr.trim()
+                ))
+            }
+        }
     }
 }
 
@@ -224,19 +235,18 @@ pub async fn get_container_logs(
     id: &str,
     limit: usize,
 ) -> Result<Vec<String>> {
-    if let Ok(output) = provider
-        .run("docker", &["logs", "--tail", &limit.to_string(), id])
-        .await
-        && output.success
-    {
-        let stdout = output.stdout;
-        return Ok(stdout.lines().map(|s| s.to_string()).collect());
-    }
-
+    let limit_str = limit.to_string();
     let output = provider
-        .run("podman", &["logs", "--tail", &limit.to_string(), id])
-        .await
-        .map_err(|e| anyhow::anyhow!("Podman command failed: {}", e))?;
+        .run("docker", &["logs", "--tail", &limit_str, id])
+        .await;
+    let output = match output {
+        Ok(out) if out.success => out,
+        _ => {
+            provider
+                .run("podman", &["logs", "--tail", &limit_str, id])
+                .await?
+        }
+    };
 
     if output.success {
         let stdout = output.stdout;

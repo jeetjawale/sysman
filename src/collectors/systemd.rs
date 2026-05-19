@@ -64,7 +64,7 @@ pub async fn collect_services(
     )
     .await?;
 
-    let services = lines
+    let mut services: Vec<ServiceRow> = lines
         .lines()
         .filter_map(parse_service_line)
         .filter(|service| match state {
@@ -72,8 +72,15 @@ pub async fn collect_services(
             ServiceState::Failed => service.active == "failed",
             ServiceState::All => true,
         })
-        .take(limit)
         .collect();
+
+    services.sort_by(|a, b| {
+        let a_failed = a.active == "failed";
+        let b_failed = b.active == "failed";
+        b_failed.cmp(&a_failed).then_with(|| a.name.cmp(&b.name))
+    });
+
+    let services = services.into_iter().take(limit).collect();
 
     Ok(services)
 }
