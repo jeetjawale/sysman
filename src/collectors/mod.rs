@@ -1,4 +1,5 @@
 pub mod containers;
+pub mod gpu;
 pub mod host;
 pub mod logs;
 pub mod netstat;
@@ -6,8 +7,11 @@ pub mod plugin;
 pub mod procs;
 pub mod provider;
 pub mod scheduler;
+pub mod security;
 pub mod storage;
 pub mod systemd;
+pub mod thermal;
+pub mod users;
 
 // Re-export core types
 pub use host::{CpuRuntimeInfo, GpuRuntimeInfo, HardwareInfo, MemoryRuntimeInfo};
