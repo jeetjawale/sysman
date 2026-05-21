@@ -59,7 +59,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
             "CPU",
             snapshot.cpu_usage as f64,
             &format!("{:.1}% | {} cores", snapshot.cpu_usage, snapshot.cpu_cores),
-            widgets::status_color(&app.theme, snapshot.cpu_usage as f64),
+            app.config.thresholds.cpu_high as f64,
             app.animation_frame,
         ),
         metrics[0],
@@ -75,7 +75,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
                 mem_pct,
                 collectors::format_bytes(snapshot.cached_memory)
             ),
-            widgets::status_color(&app.theme, mem_pct),
+            app.config.thresholds.mem_high as f64,
             app.animation_frame,
         ),
         metrics[1],

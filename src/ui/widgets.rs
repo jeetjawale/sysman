@@ -175,12 +175,12 @@ pub fn gauge_card<'a>(
     title: &'a str,
     value: f64,
     label: &'a str,
-    _color: Color,
+    threshold: f64,
     frame: u32,
 ) -> Gauge<'a> {
     let ratio = (value / 100.0).clamp(0.0, 1.0);
     let smooth_color = smooth_status_color(theme, value);
-    let pulse_color = if value >= 90.0 {
+    let pulse_color = if value >= threshold {
         critical_pulse(theme.status_error, frame)
     } else {
         glow_color(smooth_color, 1.0, frame)
