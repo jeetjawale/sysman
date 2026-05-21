@@ -385,7 +385,9 @@ mod tests {
         });
 
         // Wait for first collector output
-        let _ = timeout(Duration::from_millis(200), output_rx.recv()).await.unwrap();
+        let _ = timeout(Duration::from_millis(200), output_rx.recv())
+            .await
+            .unwrap();
 
         // Verify hardware field is updated in scheduler run snapshot
         {
