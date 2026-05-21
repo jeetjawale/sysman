@@ -160,12 +160,18 @@ impl Scheduler {
                                         && let Some(p) = payload
                                             .downcast_ref::<crate::collectors::systemd::SystemdPayload>()
                                     {
+                                        let summary = p.counts.map(|counts| crate::collectors::ServiceSummary {
+                                            running: counts.running,
+                                            failed: counts.failed,
+                                        });
                                         shared.services = p.rows.clone();
                                         shared.service_state_counts = p.counts;
+                                        shared.service_summary = summary;
 
                                         let mut s = last_snapshot.take().unwrap_or_default();
                                         s.services = p.rows.clone();
                                         s.service_state_counts = p.counts;
+                                        s.service_summary = summary;
                                         last_snapshot = Some(s);
                                     } else if out.collector_id == "core"
                                         && let Some(snapshot_update) = payload.downcast_ref::<Snapshot>()
@@ -196,6 +202,7 @@ impl Scheduler {
                                         shared.disk_io_rows = snapshot_update.disk_io_rows.clone();
                                         shared.smart_health_rows = snapshot_update.smart_health_rows.clone();
                                         shared.log_stats = snapshot_update.log_stats.clone();
+                                        shared.hardware = snapshot_update.hardware.clone();
 
                                         last_snapshot = Some(snapshot_update.clone());
                                     }
@@ -332,6 +339,59 @@ mod tests {
             third.is_ok(),
             "Should collect quickly after becoming visible due to interval reset"
         );
+
+        shutdown_token.cancel();
+    }
+
+    #[tokio::test]
+    async fn test_scheduler_updates_fields() {
+        let provider = Arc::new(MockProvider);
+        let (mut scheduler, mut output_rx, _cmd_tx) = Scheduler::new(provider);
+
+        struct MockCoreCollector;
+        #[async_trait]
+        impl Collector for MockCoreCollector {
+            fn metadata(&self) -> CollectorMeta {
+                CollectorMeta {
+                    id: "core",
+                    name: "core",
+                    strategy: RefreshStrategy::Fixed(Duration::from_millis(10)),
+                    priority: 1,
+                }
+            }
+            async fn collect(
+                &self,
+                _: &dyn CommandProvider,
+                _: Option<&Snapshot>,
+            ) -> Result<CollectorOutput, CollectorError> {
+                let mut snapshot = Snapshot::default();
+                snapshot.hardware.cpu_model = "Mocked CPU".to_string();
+                Ok(CollectorOutput {
+                    collector_id: "core",
+                    payload: Some(Box::new(snapshot)),
+                    error: None,
+                })
+            }
+        }
+
+        scheduler.add_collector(Arc::new(MockCoreCollector));
+        let snapshot = Arc::new(RwLock::new(Snapshot::default()));
+        let snapshot_clone = snapshot.clone();
+        let shutdown_token = CancellationToken::new();
+        let shutdown_token_clone = shutdown_token.clone();
+
+        let _handle = tokio::spawn(async move {
+            scheduler.run(snapshot_clone, shutdown_token_clone).await;
+        });
+
+        // Wait for first collector output
+        let _ = timeout(Duration::from_millis(200), output_rx.recv()).await.unwrap();
+
+        // Verify hardware field is updated in scheduler run snapshot
+        {
+            let shared = snapshot.read().unwrap();
+            assert_eq!(shared.hardware.cpu_model, "Mocked CPU");
+        }
 
         shutdown_token.cancel();
     }
