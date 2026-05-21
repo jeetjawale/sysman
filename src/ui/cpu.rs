@@ -43,7 +43,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
                 "CPU Usage",
                 snapshot.cpu_usage as f64,
                 &format!("{:.1}% total", snapshot.cpu_usage),
-                app.theme.status_info,
+                app.config.thresholds.cpu_high as f64,
                 app.animation_frame,
             ),
             top[0],
@@ -59,7 +59,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
             "CPU",
             snapshot.cpu_usage as f64,
             &label,
-            app.theme.status_info,
+            app.config.thresholds.cpu_high as f64,
             app.animation_frame,
         );
         frame.render_widget(gauge, sections[0]);

@@ -34,7 +34,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
                 collectors::format_bytes(snapshot.used_memory),
                 collectors::format_bytes(snapshot.total_memory)
             ),
-            widgets::status_color(&app.theme, mem_pct),
+            app.config.thresholds.mem_high as f64,
             app.animation_frame,
         ),
         top[0],
@@ -49,7 +49,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
                 collectors::format_bytes(snapshot.used_swap),
                 collectors::format_bytes(snapshot.total_swap)
             ),
-            widgets::status_color(&app.theme, swap_pct),
+            app.config.thresholds.mem_high as f64,
             app.animation_frame,
         ),
         top[1],
