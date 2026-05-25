@@ -1,5 +1,5 @@
 use crate::animation::AnimationManager;
-use crate::collectors::{RealProvider, Snapshot, provider::CommandProvider};
+use crate::collectors::{RealProvider, RwLockExt, Snapshot, provider::CommandProvider};
 use crate::theme::{Theme, default_theme, parse_color};
 use crate::ui;
 use anyhow::Result;
@@ -332,7 +332,7 @@ impl App {
         let content_area = main_area[1];
         let footer_area = main_area[2];
 
-        let snapshot = self.snapshot.read().unwrap().clone();
+        let snapshot = self.snapshot.read_recovered().clone();
         match self.active_tab {
             Tab::Overview => ui::dashboard::draw(frame, content_area, self, &snapshot),
             Tab::Cpu => ui::cpu::draw(frame, content_area, self, &snapshot),

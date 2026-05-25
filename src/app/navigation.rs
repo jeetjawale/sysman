@@ -3,7 +3,7 @@ use crate::app::{
     Tab,
 };
 use crate::cli::{ProcessSort, ServiceState};
-use crate::collectors::{ConnectionRow, ProcessRow, Snapshot};
+use crate::collectors::{ConnectionRow, ProcessRow, RwLockExt, Snapshot};
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
 
@@ -95,7 +95,7 @@ impl App {
         match self.active_tab {
             Tab::Processes => {
                 let max_scroll = {
-                    let snapshot = self.snapshot.read().unwrap();
+                    let snapshot = self.snapshot.read_recovered();
                     self.process_view_rows(&snapshot).len()
                 }
                 .saturating_sub(1);
@@ -105,8 +105,7 @@ impl App {
             Tab::Containers => {
                 let max_scroll = self
                     .snapshot
-                    .read()
-                    .unwrap()
+                    .read_recovered()
                     .containers
                     .len()
                     .saturating_sub(1);
@@ -114,21 +113,20 @@ impl App {
             }
             Tab::Network => {
                 let max_scroll = {
-                    let snapshot = self.snapshot.read().unwrap();
+                    let snapshot = self.snapshot.read_recovered();
                     self.filtered_connections(&snapshot).len()
                 }
                 .saturating_sub(1);
                 self.connection_scroll = (self.connection_scroll + 1).min(max_scroll);
             }
             Tab::Disk => {
-                let max_scroll = self.snapshot.read().unwrap().disks.len().saturating_sub(1);
+                let max_scroll = self.snapshot.read_recovered().disks.len().saturating_sub(1);
                 self.disk_scroll = (self.disk_scroll + 1).min(max_scroll);
             }
             Tab::Services => {
                 let max_scroll = self
                     .snapshot
-                    .read()
-                    .unwrap()
+                    .read_recovered()
                     .services
                     .len()
                     .saturating_sub(1);
@@ -192,7 +190,7 @@ impl App {
         match self.active_tab {
             Tab::Processes => {
                 let max_scroll = {
-                    let snapshot = self.snapshot.read().unwrap();
+                    let snapshot = self.snapshot.read_recovered();
                     self.process_view_rows(&snapshot).len()
                 }
                 .saturating_sub(1);
@@ -202,25 +200,23 @@ impl App {
             Tab::Containers => {
                 self.container_scroll = self
                     .snapshot
-                    .read()
-                    .unwrap()
+                    .read_recovered()
                     .containers
                     .len()
                     .saturating_sub(1);
             }
             Tab::Network => {
-                let snapshot = self.snapshot.read().unwrap();
+                let snapshot = self.snapshot.read_recovered();
                 self.connection_scroll =
                     self.filtered_connections(&snapshot).len().saturating_sub(1);
             }
             Tab::Disk => {
-                self.disk_scroll = self.snapshot.read().unwrap().disks.len().saturating_sub(1);
+                self.disk_scroll = self.snapshot.read_recovered().disks.len().saturating_sub(1);
             }
             Tab::Services => {
                 self.service_scroll = self
                     .snapshot
-                    .read()
-                    .unwrap()
+                    .read_recovered()
                     .services
                     .len()
                     .saturating_sub(1);
