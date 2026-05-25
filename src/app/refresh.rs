@@ -1,6 +1,6 @@
 use crate::app::types::{DiskScanEvent, average_gpu_metric, is_error_line, push_history_value};
 use crate::app::{App, HISTORY_CAPACITY, NetworkInterfaceView, Snapshot, Tab};
-use crate::collectors;
+use crate::collectors::{self, RwLockExt};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -24,7 +24,7 @@ impl App {
                             if let Some(rows) = payload
                                 .downcast_ref::<Vec<crate::collectors::containers::ContainerRow>>()
                             {
-                                let mut snapshot = self.snapshot.write().unwrap();
+                                let mut snapshot = self.snapshot.write_recovered();
                                 snapshot.containers = rows.clone();
                             }
                         }
@@ -32,7 +32,7 @@ impl App {
                             if let Some(payload) =
                                 payload.downcast_ref::<crate::collectors::systemd::SystemdPayload>()
                             {
-                                let mut snapshot = self.snapshot.write().unwrap();
+                                let mut snapshot = self.snapshot.write_recovered();
                                 snapshot.services = payload.rows.clone();
                                 snapshot.service_state_counts = payload.counts;
                             }
@@ -54,7 +54,7 @@ impl App {
         self.networks.refresh(true);
 
         let snapshot = {
-            let mut s = self.snapshot.read().unwrap().clone();
+            let mut s = self.snapshot.read_recovered().clone();
             s.cpu_usage = self.sys.global_cpu_usage();
             s.used_memory = self.sys.used_memory();
             s.total_memory = self.sys.total_memory();
@@ -106,7 +106,7 @@ impl App {
 
     pub(crate) async fn refresh_selected_container_logs(&mut self) {
         let id = {
-            let snapshot = self.snapshot.read().unwrap();
+            let snapshot = self.snapshot.read_recovered();
             if snapshot.containers.is_empty() {
                 return;
             }
@@ -130,7 +130,7 @@ impl App {
     }
 
     pub(crate) fn explain_system_status(&self) -> String {
-        let snapshot = self.snapshot.read().unwrap();
+        let snapshot = self.snapshot.read_recovered();
 
         let mut issues = Vec::new();
         if snapshot.cpu_usage > 70.0 {
@@ -371,7 +371,7 @@ impl App {
         self.service_logs_error = None;
 
         let service = {
-            let snapshot = self.snapshot.read().unwrap();
+            let snapshot = self.snapshot.read_recovered();
             let Some(service) = self.selected_service_name(&snapshot) else {
                 return;
             };
@@ -389,7 +389,7 @@ impl App {
         self.service_failure_error = None;
 
         let service = {
-            let snapshot = self.snapshot.read().unwrap();
+            let snapshot = self.snapshot.read_recovered();
             let Some(service) = self.selected_service_name(&snapshot) else {
                 return;
             };
@@ -467,7 +467,7 @@ impl App {
         self.process_maps.clear();
 
         let (pid, process_pid, snapshot_data) = {
-            let snapshot = self.snapshot.read().unwrap();
+            let snapshot = self.snapshot.read_recovered();
             let Some(process) = self.selected_process(&snapshot) else {
                 return;
             };
@@ -517,7 +517,7 @@ impl App {
             self.status_line = "Disk scan already running".into();
             return;
         }
-        let snapshot = self.snapshot.read().unwrap();
+        let snapshot = self.snapshot.read_recovered();
         if snapshot.disks.is_empty() {
             self.status_line = "No disk selected".into();
             return;

@@ -360,6 +360,22 @@ pub fn truncate(value: &str, max_len: usize) -> String {
     format!("{truncated}…")
 }
 
+pub trait RwLockExt<T> {
+    fn read_recovered(&self) -> std::sync::RwLockReadGuard<'_, T>;
+    fn write_recovered(&self) -> std::sync::RwLockWriteGuard<'_, T>;
+}
+
+impl<T> RwLockExt<T> for std::sync::RwLock<T> {
+    fn read_recovered(&self) -> std::sync::RwLockReadGuard<'_, T> {
+        self.read().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn write_recovered(&self) -> std::sync::RwLockWriteGuard<'_, T> {
+        self.write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -469,5 +485,46 @@ mod tests {
         assert_eq!(snapshot.connections[0].pid, Some(1234));
         // Verify disk info (at least one disk present)
         assert!(!snapshot.disks.is_empty());
+    }
+
+    #[test]
+    fn test_rwlock_poison_recovery() {
+        use std::sync::Arc;
+        use std::sync::RwLock;
+        use std::thread;
+
+        let lock = Arc::new(RwLock::new(42));
+        let lock_clone = Arc::clone(&lock);
+
+        let handle = thread::spawn(move || {
+            let _guard = lock_clone.write().unwrap();
+            panic!("Poisoning the lock intentionally!");
+        });
+
+        // The thread must panic
+        assert!(handle.join().is_err());
+
+        // Verify that the standard read/write panics
+        assert!(lock.read().is_err());
+        assert!(lock.write().is_err());
+
+        // Verify that read_recovered() successfully recovers the poisoned lock
+        {
+            let read_guard = lock.read_recovered();
+            assert_eq!(*read_guard, 42);
+        }
+
+        // Verify that write_recovered() successfully recovers and allows mutating
+        {
+            let mut write_guard = lock.write_recovered();
+            assert_eq!(*write_guard, 42);
+            *write_guard = 100;
+        }
+
+        // Verify the mutated value can be read after recovery
+        {
+            let read_guard = lock.read_recovered();
+            assert_eq!(*read_guard, 100);
+        }
     }
 }

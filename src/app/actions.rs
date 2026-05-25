@@ -1,10 +1,10 @@
 use crate::app::App;
-use crate::collectors;
+use crate::collectors::{self, RwLockExt};
 
 impl App {
     pub(crate) async fn kill_selected_process(&mut self, force: bool) {
         let (pid, signal, action) = {
-            let snapshot = self.snapshot.read().unwrap();
+            let snapshot = self.snapshot.read_recovered();
             let Some(process) = self.selected_process(&snapshot) else {
                 self.status_line = "No process selected".into();
                 return;
@@ -39,7 +39,7 @@ impl App {
 
     pub(crate) async fn apply_renice_selected(&mut self) {
         let pid = {
-            let snapshot = self.snapshot.read().unwrap();
+            let snapshot = self.snapshot.read_recovered();
             let Some(process) = self.selected_process(&snapshot) else {
                 self.status_line = "No process selected".into();
                 return;
@@ -87,7 +87,7 @@ impl App {
         }
 
         let (pid, cpu_cores) = {
-            let snapshot = self.snapshot.read().unwrap();
+            let snapshot = self.snapshot.read_recovered();
             let Some(process) = self.selected_process(&snapshot) else {
                 self.status_line = "No process selected".into();
                 return;
@@ -131,7 +131,7 @@ impl App {
 
     pub(crate) async fn kill_selected_connection(&mut self) {
         let conn = {
-            let snapshot = self.snapshot.read().unwrap();
+            let snapshot = self.snapshot.read_recovered();
             self.selected_connection(&snapshot).cloned()
         };
         let Some(conn) = conn else {
@@ -151,7 +151,7 @@ impl App {
 
     pub(crate) async fn block_selected_remote_ip(&mut self) {
         let conn = {
-            let snapshot = self.snapshot.read().unwrap();
+            let snapshot = self.snapshot.read_recovered();
             self.selected_connection(&snapshot).cloned()
         };
         let Some(conn) = conn else {
@@ -215,7 +215,7 @@ impl App {
 
     pub(crate) async fn act_on_selected_container(&mut self, action: &str) {
         let (id, name) = {
-            let snapshot = self.snapshot.read().unwrap();
+            let snapshot = self.snapshot.read_recovered();
             if snapshot.containers.is_empty() {
                 self.status_line = "No containers found".into();
                 return;
@@ -242,7 +242,7 @@ impl App {
 
     pub(crate) async fn act_on_selected_service(&mut self, action: &str) {
         let service = {
-            let snapshot = self.snapshot.read().unwrap();
+            let snapshot = self.snapshot.read_recovered();
             let Some(service) = self.selected_service_name(&snapshot) else {
                 self.status_line = "No service selected".into();
                 return;

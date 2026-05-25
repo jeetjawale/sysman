@@ -1,5 +1,5 @@
 use crate::collectors::{
-    Collector, CollectorOutput, RefreshStrategy, Snapshot, provider::CommandProvider,
+    Collector, CollectorOutput, RefreshStrategy, RwLockExt, Snapshot, provider::CommandProvider,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
@@ -147,7 +147,7 @@ impl Scheduler {
                             Ok(out) => {
                                 // Update local snapshot for next diff AND shared snapshot
                                 if let Some(ref payload) = out.payload {
-                                    let mut shared = snapshot.write().unwrap();
+                                    let mut shared = snapshot.write_recovered();
                                     if out.collector_id == "containers"
                                         && let Some(rows) = payload.downcast_ref::<Vec<crate::collectors::containers::ContainerRow>>()
                                     {
@@ -391,7 +391,7 @@ mod tests {
 
         // Verify hardware field is updated in scheduler run snapshot
         {
-            let shared = snapshot.read().unwrap();
+            let shared = snapshot.read_recovered();
             assert_eq!(shared.hardware.cpu_model, "Mocked CPU");
         }
 
