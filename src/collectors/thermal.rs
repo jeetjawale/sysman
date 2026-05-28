@@ -98,3 +98,46 @@ async fn command_exists(provider: &dyn CommandProvider, binary: &str) -> bool {
         .await
         .is_ok_and(|output| output.success)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::collectors::provider::{CommandOutput, MockBehavior, MockProvider};
+    use std::collections::HashMap;
+
+    #[tokio::test]
+    async fn test_collect_temperatures_sensors() {
+        let mut responses = HashMap::new();
+        responses.insert(
+            "which sensors".to_string(),
+            MockBehavior::Success(CommandOutput {
+                stdout: "/usr/bin/sensors\n".to_string(),
+                stderr: String::new(),
+                success: true,
+            }),
+        );
+        responses.insert(
+            "sensors ".to_string(),
+            MockBehavior::Success(CommandOutput {
+                stdout: "\
+coretemp-isa-0000
+Adapter: ISA adapter
+Package id 0:  +45.0°C  (high = +100.0°C, crit = +100.0°C)
+Core 0:        +42.0°C  (high = +100.0°C, crit = +100.0°C)
+Core 1:        +43.0°C  (high = +100.0°C, crit = +100.0°C)
+"
+                .to_string(),
+                stderr: String::new(),
+                success: true,
+            }),
+        );
+
+        let provider = MockProvider { responses };
+        let temps = collect_temperatures(&provider).await;
+
+        assert_eq!(temps.len(), 3);
+        assert!(temps[0].contains("Package id 0:  +45.0°C"));
+        assert!(temps[1].contains("Core 0:        +42.0°C"));
+        assert!(temps[2].contains("Core 1:        +43.0°C"));
+    }
+}
