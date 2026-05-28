@@ -159,3 +159,124 @@ async fn command_exists(provider: &dyn CommandProvider, binary: &str) -> bool {
         .await
         .is_ok_and(|output| output.success)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::collectors::provider::{CommandOutput, MockBehavior, MockProvider};
+    use std::collections::HashMap;
+
+    #[tokio::test]
+    async fn test_failed_logins_parsing() {
+        let mut responses = HashMap::new();
+        responses.insert(
+            "which journalctl".to_string(),
+            MockBehavior::Success(CommandOutput {
+                stdout: "/usr/bin/journalctl\n".to_string(),
+                stderr: String::new(),
+                success: true,
+            }),
+        );
+        responses.insert(
+            "journalctl -n 250 --no-pager --output=short".to_string(),
+            MockBehavior::Success(CommandOutput {
+                stdout: "\
+May 25 10:00:00 host sshd[123]: Invalid user admin from 1.2.3.4
+May 25 10:01:00 host sshd[123]: Failed password for root from 1.2.3.4 port 12345 ssh2
+May 25 10:02:00 host login[456]: pam_unix(login:auth): authentication failure; logname= uid=0 euid=0 tty=tty1 ruser= rhost=  user=root
+May 25 10:03:00 host sshd[123]: Connection closed by 1.2.3.4
+".to_string(),
+                stderr: String::new(),
+                success: true,
+            }),
+        );
+
+        let provider = MockProvider { responses };
+        let failed_logins = collect_failed_logins(&provider).await;
+
+        assert_eq!(failed_logins.len(), 3);
+        assert!(failed_logins[0].contains("authentication failure"));
+        assert!(failed_logins[1].contains("Failed password"));
+        assert!(failed_logins[2].contains("Invalid user"));
+    }
+
+    #[tokio::test]
+    async fn test_firewall_status_ufw() {
+        let mut responses = HashMap::new();
+        responses.insert(
+            "which ufw".to_string(),
+            MockBehavior::Success(CommandOutput {
+                stdout: "/usr/sbin/ufw\n".to_string(),
+                stderr: String::new(),
+                success: true,
+            }),
+        );
+        responses.insert(
+            "ufw status".to_string(),
+            MockBehavior::Success(CommandOutput {
+                stdout: "\
+Status: active
+
+To                         Action      From
+--                         ------      ----
+22/tcp                     ALLOW       Anywhere
+"
+                .to_string(),
+                stderr: String::new(),
+                success: true,
+            }),
+        );
+
+        let provider = MockProvider { responses };
+        let status = collect_firewall_status(&provider).await;
+        assert_eq!(status.len(), 4);
+        assert_eq!(status[0], "Status: active");
+    }
+
+    #[tokio::test]
+    async fn test_security_modules_mock() {
+        let mut responses = HashMap::new();
+        responses.insert(
+            "which getenforce".to_string(),
+            MockBehavior::Success(CommandOutput {
+                stdout: "/usr/sbin/getenforce\n".to_string(),
+                stderr: String::new(),
+                success: true,
+            }),
+        );
+        responses.insert(
+            "getenforce".to_string(),
+            MockBehavior::Success(CommandOutput {
+                stdout: "Enforcing\n".to_string(),
+                stderr: String::new(),
+                success: true,
+            }),
+        );
+        responses.insert(
+            "which aa-status".to_string(),
+            MockBehavior::Success(CommandOutput {
+                stdout: "/usr/sbin/aa-status\n".to_string(),
+                stderr: String::new(),
+                success: true,
+            }),
+        );
+        responses.insert(
+            "aa-status".to_string(),
+            MockBehavior::Success(CommandOutput {
+                stdout: "\
+apparmor module is loaded.
+6 profiles are loaded.
+"
+                .to_string(),
+                stderr: String::new(),
+                success: true,
+            }),
+        );
+
+        let provider = MockProvider { responses };
+        let security = collect_security_modules(&provider).await;
+        assert_eq!(security.len(), 2);
+        assert!(security[0].contains("SELinux"));
+        assert!(security[1].contains("AppArmor"));
+    }
+}
