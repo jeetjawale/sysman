@@ -110,13 +110,28 @@ fn service_table<'a>(
             } else {
                 app.theme.status_warn
             };
-            let row_style = if idx % 2 == 0 {
+            let is_selected = app.selected_services.contains(&service.name);
+            let row_style = if is_selected {
+                Style::default().bg(app.theme.selection_bg)
+            } else if idx % 2 == 0 {
                 Style::default()
             } else {
                 Style::default().bg(app.theme.alt_row_bg)
             };
+            let name_text = if is_selected {
+                format!("[x] {}", collectors::truncate(&service.name, 32))
+            } else {
+                collectors::truncate(&service.name, 36)
+            };
+            let name_style = if is_selected {
+                Style::default()
+                    .fg(app.theme.brand)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default()
+            };
             Row::new(vec![
-                Cell::from(collectors::truncate(&service.name, 36)),
+                Cell::from(name_text).style(name_style),
                 Cell::from(service.active.clone()).style(
                     Style::default()
                         .fg(active_color)
@@ -227,6 +242,7 @@ fn service_guidance<'a>(app: &'a App, snapshot: &'a Snapshot) -> List<'a> {
         ListItem::new(Span::styled(headline, Style::default().fg(headline_color))),
         ListItem::new(""),
         ListItem::new("• `s` cycle filter running/failed/all"),
+        ListItem::new("• `Space` multiselect, `Esc` clear"),
         ListItem::new("• `u/i/o` start/stop/restart"),
         ListItem::new("• `e/d` enable/disable"),
         ListItem::new("• `w/W` mask/unmask"),

@@ -1,4 +1,5 @@
 use crate::app::{App, Tab};
+use crate::collectors::RwLockExt;
 use crossterm::event::{KeyCode, KeyEvent};
 
 impl App {
@@ -300,8 +301,11 @@ impl App {
                     self.container_view_logs = false;
                 } else if self.active_tab == Tab::Processes {
                     self.process_filter.clear();
+                    self.selected_pids.clear();
                 } else if self.active_tab == Tab::Logs {
                     self.logs_query.clear();
+                } else if self.active_tab == Tab::Services {
+                    self.selected_services.clear();
                 }
                 false
             }
@@ -325,6 +329,30 @@ impl App {
             KeyCode::Char('p') => {
                 if self.active_tab == Tab::Processes {
                     self.cycle_process_view().await;
+                }
+                false
+            }
+            KeyCode::Char(' ') => {
+                if self.active_tab == Tab::Processes {
+                    let snapshot = self.snapshot.read_recovered();
+                    if let Some(process) = self.selected_process(&snapshot) {
+                        let pid = process.pid.clone();
+                        if self.selected_pids.contains(&pid) {
+                            self.selected_pids.remove(&pid);
+                        } else {
+                            self.selected_pids.insert(pid);
+                        }
+                    }
+                } else if self.active_tab == Tab::Services {
+                    let snapshot = self.snapshot.read_recovered();
+                    if let Some(name) = self.selected_service_name(&snapshot) {
+                        let name = name.clone();
+                        if self.selected_services.contains(&name) {
+                            self.selected_services.remove(&name);
+                        } else {
+                            self.selected_services.insert(name);
+                        }
+                    }
                 }
                 false
             }
