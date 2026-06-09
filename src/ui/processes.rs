@@ -189,8 +189,12 @@ fn process_table<'a>(
         let cpu_color = widgets::status_color(&app.theme, process.cpu as f64);
         let mem_pct = (process.memory as f64 / (1024.0 * 1024.0 * 1024.0)).min(100.0);
         let mem_color = widgets::status_color(&app.theme, mem_pct);
+        let is_selected = app.selected_pids.contains(&process.pid);
+
         let row_style = if process.suspicious.is_some() {
             Style::default().bg(app.theme.highlight_bg)
+        } else if is_selected {
+            Style::default().bg(app.theme.selection_bg)
         } else if idx % 2 == 0 {
             Style::default()
         } else {
@@ -204,12 +208,18 @@ fn process_table<'a>(
         };
         let name = if process.suspicious.is_some() {
             format!("⚠ {base_name}")
+        } else if is_selected {
+            format!("[x] {base_name}")
         } else {
             base_name
         };
         let name_style = if process.suspicious.is_some() {
             Style::default()
                 .fg(app.theme.status_error)
+                .add_modifier(Modifier::BOLD)
+        } else if is_selected {
+            Style::default()
+                .fg(app.theme.brand)
                 .add_modifier(Modifier::BOLD)
         } else {
             Style::default()
@@ -309,6 +319,7 @@ fn process_guidance<'a>(app: &'a App, snapshot: &'a Snapshot) -> List<'a> {
         ListItem::new(Span::styled(note, Style::default().fg(note_color))),
         ListItem::new(""),
         ListItem::new("• `/` to filter by process name"),
+        ListItem::new("• `Space` multiselect, `Esc` clear"),
         ListItem::new("• `s` cycles CPU → memory → pid → name"),
         ListItem::new("• `p` cycles view: flat → tree → user → service → container"),
         ListItem::new("• `x` term, `z` kill, `n` renice, `a` pin core"),
