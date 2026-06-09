@@ -148,6 +148,16 @@ fn logs_summary(
                 Style::default().fg(app.theme.status_info),
             ),
             Span::raw("  "),
+            Span::styled("Since: ", Style::default().fg(app.theme.text_muted)),
+            Span::styled(
+                if app.logs_since_value.is_empty() {
+                    "all".into()
+                } else {
+                    app.logs_since_value.clone()
+                },
+                Style::default().fg(app.theme.status_info),
+            ),
+            Span::raw("  "),
             Span::styled("Rows: ", Style::default().fg(app.theme.text_muted)),
             Span::styled(
                 total.to_string(),
@@ -167,7 +177,7 @@ fn logs_summary(
             Span::raw("  "),
             Span::styled(
                 format!(
-                    "(`/` regex, `v` level, `o` source, `a` autoscroll:{}, `n/N` matches)",
+                    "(`/` regex, `t` time, `v` level, `o` source, `a` autoscroll:{}, `n/N` matches)",
                     if app.logs_autoscroll { "on" } else { "off" }
                 ),
                 Style::default().fg(app.theme.text_muted),

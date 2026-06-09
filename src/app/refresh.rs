@@ -1,5 +1,5 @@
 use crate::app::types::{DiskScanEvent, average_gpu_metric, is_error_line, push_history_value};
-use crate::app::{App, HISTORY_CAPACITY, NetworkInterfaceView, Snapshot, Tab};
+use crate::app::{App, HISTORY_CAPACITY, LogSourceFilter, NetworkInterfaceView, Snapshot, Tab};
 use crate::collectors::{self, RwLockExt};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
@@ -405,8 +405,15 @@ impl App {
     }
 
     pub(crate) async fn refresh_logs_view(&mut self) {
-        self.logs_journal =
-            collectors::logs::collect_journal_lines(self.provider.as_ref(), 200).await;
+        if let LogSourceFilter::Journal | LogSourceFilter::All = self.logs_source_filter {
+            let since = if self.logs_since_value.is_empty() {
+                None
+            } else {
+                Some(self.logs_since_value.as_str())
+            };
+            self.logs_journal =
+                collectors::logs::collect_journal_lines(self.provider.as_ref(), 200, since).await;
+        }
         self.logs_syslog =
             collectors::logs::collect_syslog_lines(self.provider.as_ref(), 200).await;
         self.logs_dmesg = collectors::logs::collect_dmesg_lines(self.provider.as_ref(), 200).await;

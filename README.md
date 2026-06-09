@@ -33,13 +33,13 @@ All features below are implemented and derived from the actual codebase.
 - **Overview** — system health summary with CPU, memory, swap, disk, and network gauges; load average; uptime; top CPU/memory offenders; system status analysis
 - **CPU** — per-core usage with history sparklines, frequency/governor, context switch rate, thermal throttle count, temperature graph
 - **Memory** — RAM/swap usage with history, cached memory, PSI pressure metrics (avg10/avg60), page fault rates, memory leak suspects (growth-streak heuristic)
-- **Processes** — sortable/filterable table (CPU, memory, PID, name); view modes (flat, tree, user, service, container); group separators; kill (`SIGTERM`/`SIGKILL`), renice, CPU pinning; per-PID drill-down: open files, open ports, cmdline, environment, memory maps, CPU history sparklines; suspicious process detection (deleted exe, temp-dir launch, name masquerading)
+- **Processes** — sortable/filterable table (CPU, memory, PID, name); view modes (flat, tree, user, service, container); group separators; batch multi-select (`Space`); kill (`SIGTERM`/`SIGKILL`), renice, CPU pinning; per-PID drill-down: open files, open ports, cmdline, environment, memory maps, CPU history sparklines; suspicious process detection (deleted exe, temp-dir launch, name masquerading)
 - **Network** — per-interface cards (state, MAC, MTU, IP addresses, RX/TX rates); active connections table (TCP/UDP via `ss`); connection state filters; per-process bandwidth estimates; suspicious connection flags (SYN pending, high-risk ports, uncommon external ports); kill connection / block IP (via `iptables`/`ufw`); built-in tools: DNS lookup, ping, traceroute, HTTP probe
 - **Disk** — mounted partitions with usage bars and inode counts; disk I/O rates (read/write per device); async directory size explorer with configurable depth; large file finder; S.M.A.R.T. health status (via `smartctl`)
 - **GPU** — NVIDIA (`nvidia-smi`) and AMD (`rocm-smi`) device telemetry: utilization, VRAM, temperature, power draw, fan speed; history graphs; per-process GPU memory table
-- **Services** — systemd service listing with state filters (running/failed/all) and counts; start/stop/restart/enable/disable/mask/unmask actions; per-service journal logs; failure diagnostics (exit code, restart count, last error line)
+- **Services** — systemd service listing with state filters (running/failed/all) and counts; batch multi-select (`Space`); start/stop/restart/enable/disable/mask/unmask actions; per-service journal logs; failure diagnostics (exit code, restart count, last error line)
 - **Containers** — Docker and Podman container stats (CPU, memory, net I/O, block I/O, PIDs); start/stop/restart actions; per-container log viewer
-- **Logs** — aggregated viewer across journalctl, syslog, and dmesg; source selector; level filtering (error/warn/info); regex search with highlighting and match navigation (`n`/`N`); autoscroll; error-spike detection window
+- **Logs** — aggregated viewer across journalctl, syslog, and dmesg; source selector; level filtering (error/warn/info); regex search with highlighting and match navigation (`n`/`N`); time-based filtering (`t`); autoscroll; error-spike detection window
 - **Hardware** — CPU model/arch/cache, temperatures (`sensors` or `/sys/class/thermal`), GPU info, battery/power status, logged-in users, login history, SSH sessions, failed login attempts, firewall status (ufw/firewalld/iptables), security modules (SELinux/AppArmor)
 - **Help** — full keybinding reference organized by tab; configuration guide
 - **Settings** — in-TUI settings overlay to adjust refresh rate, alert thresholds, and enable/disable plugins (containers, systemd); changes persist to config file
@@ -170,7 +170,9 @@ sysman service nginx restart
 | `j` / `↓` | Scroll down |
 | `k` / `↑` | Scroll up |
 | `gg` / `G` | Jump to top / bottom |
+| `Space` | Toggle batch selection (Processes, Services) |
 | `/` | Filter (Processes) or regex search (Logs) |
+| `t` | Time-based filter (Logs) or tool parameters (Network) |
 | `s` | Sort (Processes) / state filter (Services) / settings (other) |
 | `q` | Quit |
 
@@ -293,7 +295,7 @@ cargo deny check
 
 <!-- Derived from code TODO comments and architectural patterns -->
 
-- [ ] Animate metric cards with pulsing effect when values are critical
+- [x] Animate metric cards with pulsing effect when values are critical
 - [ ] Cross-platform support (macOS, Windows)
 - [ ] `cargo publish` to crates.io
 - [ ] Code coverage integration

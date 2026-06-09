@@ -23,6 +23,25 @@ impl App {
             return false;
         }
 
+        if self.logs_since_input {
+            match key.code {
+                KeyCode::Esc => {
+                    self.logs_since_input = false;
+                    self.logs_since_value.clear();
+                }
+                KeyCode::Enter => {
+                    self.logs_since_input = false;
+                    self.refresh().await;
+                }
+                KeyCode::Backspace => {
+                    self.logs_since_value.pop();
+                }
+                KeyCode::Char(ch) => self.logs_since_value.push(ch),
+                _ => {}
+            }
+            return false;
+        }
+
         if self.network_tool_input {
             match key.code {
                 KeyCode::Esc => {
@@ -304,6 +323,7 @@ impl App {
                     self.selected_pids.clear();
                 } else if self.active_tab == Tab::Logs {
                     self.logs_query.clear();
+                    self.logs_since_value.clear();
                 } else if self.active_tab == Tab::Services {
                     self.selected_services.clear();
                 }
@@ -495,6 +515,13 @@ impl App {
                     self.pin_input = false;
                     self.network_tool_input = true;
                     self.network_tool_value.clear();
+                } else if self.active_tab == Tab::Logs {
+                    self.filter_input = false;
+                    self.renice_input = false;
+                    self.pin_input = false;
+                    self.network_tool_input = false;
+                    self.logs_regex_input = false;
+                    self.logs_since_input = true;
                 }
                 false
             }

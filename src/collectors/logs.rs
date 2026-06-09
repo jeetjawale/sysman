@@ -19,7 +19,7 @@ pub fn is_warning_line(line: &str) -> bool {
 }
 
 pub async fn collect_log_stats(provider: &dyn CommandProvider) -> LogStats {
-    let journal = collect_journal_lines(provider, 100).await;
+    let journal = collect_journal_lines(provider, 100, None).await;
     let syslog = collect_syslog_lines(provider, 100).await;
     let dmesg = collect_dmesg_lines(provider, 100).await;
 
@@ -93,16 +93,23 @@ async fn run_lines(provider: &dyn CommandProvider, command: &str, args: &[&str])
     output.stdout.lines().map(|line| line.to_string()).collect()
 }
 
-pub async fn collect_journal_lines(provider: &dyn CommandProvider, limit: usize) -> Vec<String> {
+pub async fn collect_journal_lines(
+    provider: &dyn CommandProvider,
+    limit: usize,
+    since: Option<&str>,
+) -> Vec<String> {
     if !cfg!(target_os = "linux") {
         return Vec::new();
     }
-    run_lines(
-        provider,
-        "journalctl",
-        &["-n", &limit.to_string(), "--no-pager", "--output=short"],
-    )
-    .await
+    let limit_str = limit.to_string();
+    let mut args = vec!["-n", limit_str.as_str(), "--no-pager", "--output=short"];
+    if let Some(s) = since
+        && !s.is_empty()
+    {
+        args.push("--since");
+        args.push(s);
+    }
+    run_lines(provider, "journalctl", &args).await
 }
 
 pub async fn collect_syslog_lines(provider: &dyn CommandProvider, limit: usize) -> Vec<String> {
@@ -161,7 +168,7 @@ mod tests {
         );
 
         let mock_provider = MockProvider { responses };
-        let lines = collect_journal_lines(&mock_provider, 10).await;
+        let lines = collect_journal_lines(&mock_provider, 10, None).await;
 
         #[cfg(target_os = "linux")]
         {
