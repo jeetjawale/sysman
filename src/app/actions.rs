@@ -3,49 +3,66 @@ use crate::collectors::{self, RwLockExt};
 
 impl App {
     pub(crate) async fn kill_selected_process(&mut self, force: bool) {
-        let (pid, signal, action) = {
+        let targets: Vec<String> = {
             let snapshot = self.snapshot.read_recovered();
-            let Some(process) = self.selected_process(&snapshot) else {
-                self.status_line = "No process selected".into();
-                return;
-            };
-            (
-                process.pid.clone(),
-                if force { "-KILL" } else { "-TERM" },
-                if force { "SIGKILL" } else { "SIGTERM" },
-            )
+            if !self.selected_pids.is_empty() {
+                self.selected_pids.iter().cloned().collect()
+            } else if let Some(process) = self.selected_process(&snapshot) {
+                vec![process.pid.clone()]
+            } else {
+                Vec::new()
+            }
         };
 
-        let output = self.provider.run("kill", &[signal, &pid]).await;
+        if targets.is_empty() {
+            self.status_line = "No process selected".into();
+            return;
+        }
 
-        match output {
-            Ok(output) if output.success => {
-                self.status_line = format!("{action} sent to PID {pid}");
-                self.refresh().await;
-            }
-            Ok(output) => {
-                let stderr = output.stderr.trim().to_string();
-                self.status_line = if stderr.is_empty() {
-                    format!("Failed to send {action} to PID {pid}")
-                } else {
-                    format!("{action} failed for PID {pid}: {stderr}")
-                };
-            }
-            Err(error) => {
-                self.status_line = format!("Failed to run kill for PID {pid}: {error}");
+        let mut success_count = 0;
+        let mut last_error = String::new();
+        let signal = if force { "-KILL" } else { "-TERM" };
+        let action = if force { "SIGKILL" } else { "SIGTERM" };
+
+        for pid in &targets {
+            match self.provider.run("kill", &[signal, pid]).await {
+                Ok(output) if output.success => success_count += 1,
+                Ok(output) => last_error = output.stderr.trim().to_string(),
+                Err(error) => last_error = error.to_string(),
             }
         }
+
+        if success_count == targets.len() {
+            self.status_line = format!("Sent {action} to {success_count} process(es)");
+            self.selected_pids.clear();
+        } else {
+            self.status_line = format!(
+                "Sent {action} to {}/{} process(es). Last error: {}",
+                success_count,
+                targets.len(),
+                last_error
+            );
+        }
+        self.refresh().await;
     }
 
     pub(crate) async fn apply_renice_selected(&mut self) {
-        let pid = {
+        let targets: Vec<String> = {
             let snapshot = self.snapshot.read_recovered();
-            let Some(process) = self.selected_process(&snapshot) else {
-                self.status_line = "No process selected".into();
-                return;
-            };
-            process.pid.clone()
+            if !self.selected_pids.is_empty() {
+                self.selected_pids.iter().cloned().collect()
+            } else if let Some(process) = self.selected_process(&snapshot) {
+                vec![process.pid.clone()]
+            } else {
+                Vec::new()
+            }
         };
+
+        if targets.is_empty() {
+            self.status_line = "No process selected".into();
+            return;
+        }
+
         let value = self.renice_value.trim();
         let Ok(nice) = value.parse::<i32>() else {
             self.status_line = format!("Invalid nice value: {value}");
@@ -56,28 +73,33 @@ impl App {
             return;
         }
 
-        let output = self
-            .provider
-            .run("renice", &[&nice.to_string(), "-p", &pid])
-            .await;
+        let mut success_count = 0;
+        let mut last_error = String::new();
 
-        match output {
-            Ok(output) if output.success => {
-                self.status_line = format!("Set PID {pid} nice to {nice}");
-                self.refresh().await;
-            }
-            Ok(output) => {
-                let stderr = output.stderr.trim().to_string();
-                self.status_line = if stderr.is_empty() {
-                    format!("Renice failed for PID {pid}")
-                } else {
-                    format!("Renice failed for PID {pid}: {stderr}")
-                };
-            }
-            Err(error) => {
-                self.status_line = format!("Failed to run renice for PID {pid}: {error}");
+        for pid in &targets {
+            match self
+                .provider
+                .run("renice", &[&nice.to_string(), "-p", pid])
+                .await
+            {
+                Ok(output) if output.success => success_count += 1,
+                Ok(output) => last_error = output.stderr.trim().to_string(),
+                Err(error) => last_error = error.to_string(),
             }
         }
+
+        if success_count == targets.len() {
+            self.status_line = format!("Reniced {success_count} process(es) to {nice}");
+            self.selected_pids.clear();
+        } else {
+            self.status_line = format!(
+                "Reniced {}/{} process(es). Last error: {}",
+                success_count,
+                targets.len(),
+                last_error
+            );
+        }
+        self.refresh().await;
     }
 
     pub(crate) async fn apply_pin_selected(&mut self) {
@@ -86,14 +108,22 @@ impl App {
             return;
         }
 
-        let (pid, cpu_cores) = {
+        let (targets, cpu_cores) = {
             let snapshot = self.snapshot.read_recovered();
-            let Some(process) = self.selected_process(&snapshot) else {
-                self.status_line = "No process selected".into();
-                return;
+            let pids: Vec<String> = if !self.selected_pids.is_empty() {
+                self.selected_pids.iter().cloned().collect()
+            } else if let Some(process) = self.selected_process(&snapshot) {
+                vec![process.pid.clone()]
+            } else {
+                Vec::new()
             };
-            (process.pid.clone(), snapshot.cpu_cores)
+            (pids, snapshot.cpu_cores)
         };
+
+        if targets.is_empty() {
+            self.status_line = "No process selected".into();
+            return;
+        }
 
         let value = self.pin_core_value.trim();
         let Ok(core) = value.parse::<usize>() else {
@@ -105,28 +135,33 @@ impl App {
             return;
         }
 
-        let output = self
-            .provider
-            .run("taskset", &["-cp", &core.to_string(), &pid])
-            .await;
+        let mut success_count = 0;
+        let mut last_error = String::new();
 
-        match output {
-            Ok(output) if output.success => {
-                self.status_line = format!("Pinned PID {pid} to CPU core {core}");
-                self.refresh().await;
-            }
-            Ok(output) => {
-                let stderr = output.stderr.trim().to_string();
-                self.status_line = if stderr.is_empty() {
-                    format!("CPU pin failed for PID {pid}")
-                } else {
-                    format!("CPU pin failed for PID {pid}: {stderr}")
-                };
-            }
-            Err(error) => {
-                self.status_line = format!("Failed to run taskset for PID {pid}: {error}");
+        for pid in &targets {
+            match self
+                .provider
+                .run("taskset", &["-cp", &core.to_string(), pid])
+                .await
+            {
+                Ok(output) if output.success => success_count += 1,
+                Ok(output) => last_error = output.stderr.trim().to_string(),
+                Err(error) => last_error = error.to_string(),
             }
         }
+
+        if success_count == targets.len() {
+            self.status_line = format!("Pinned {success_count} process(es) to CPU core {core}");
+            self.selected_pids.clear();
+        } else {
+            self.status_line = format!(
+                "Pinned {}/{} process(es). Last error: {}",
+                success_count,
+                targets.len(),
+                last_error
+            );
+        }
+        self.refresh().await;
     }
 
     pub(crate) async fn kill_selected_connection(&mut self) {
@@ -241,30 +276,51 @@ impl App {
     }
 
     pub(crate) async fn act_on_selected_service(&mut self, action: &str) {
-        let service = {
+        let targets: Vec<String> = {
             let snapshot = self.snapshot.read_recovered();
-            let Some(service) = self.selected_service_name(&snapshot) else {
-                self.status_line = "No service selected".into();
-                return;
-            };
-            service
+            if !self.selected_services.is_empty() {
+                self.selected_services.iter().cloned().collect()
+            } else if let Some(service) = self.selected_service_name(&snapshot) {
+                vec![service]
+            } else {
+                Vec::new()
+            }
         };
+
+        if targets.is_empty() {
+            self.status_line = "No service selected".into();
+            return;
+        }
 
         if let Err(error) = collectors::systemd::ensure_linux_systemd() {
             self.status_line = format!("{error}");
             return;
         }
 
-        match collectors::systemd::run_systemctl(self.provider.as_ref(), &[action, &service]).await
-        {
-            Ok(_) => {
-                self.status_line = format!("service {service}: {action} OK");
-                self.refresh().await;
-            }
-            Err(error) => {
-                self.status_line = format!("service {service}: {action} failed ({error})");
+        let mut success_count = 0;
+        let mut last_error = String::new();
+
+        for service in &targets {
+            match collectors::systemd::run_systemctl(self.provider.as_ref(), &[action, service])
+                .await
+            {
+                Ok(_) => success_count += 1,
+                Err(error) => last_error = error.to_string(),
             }
         }
+
+        if success_count == targets.len() {
+            self.status_line = format!("{action} OK for {success_count} service(s)");
+            self.selected_services.clear();
+        } else {
+            self.status_line = format!(
+                "{action} OK for {}/{} service(s). Last error: {}",
+                success_count,
+                targets.len(),
+                last_error
+            );
+        }
+        self.refresh().await;
     }
 
     pub(crate) fn apply_settings(&mut self) {

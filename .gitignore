@@ -34,8 +34,3 @@ Thumbs.db
 
 # Workspace / tooling
 .worktrees/
-docs/superpowers/
-.gemini/
-.antigravitycli/
-CLAUDE.md
-GEMINI.md

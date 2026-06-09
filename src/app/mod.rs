@@ -184,6 +184,8 @@ pub(crate) struct App {
         Option<tokio::sync::mpsc::UnboundedSender<crate::collectors::scheduler::ConfigCommand>>,
     pub provider: Arc<dyn CommandProvider>,
     pub shutdown_token: tokio_util::sync::CancellationToken,
+    pub selected_pids: std::collections::HashSet<String>,
+    pub selected_services: std::collections::HashSet<String>,
 }
 
 impl App {
@@ -312,6 +314,8 @@ impl App {
             scheduler_tx: Some(tx),
             provider,
             shutdown_token,
+            selected_pids: std::collections::HashSet::new(),
+            selected_services: std::collections::HashSet::new(),
         }
     }
 
