@@ -56,6 +56,7 @@ pub enum ProcessSort {
     Memory,
     Pid,
     Name,
+    User,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]

@@ -376,6 +376,18 @@ impl App {
                 }
                 false
             }
+            KeyCode::Char('+') | KeyCode::Char('=') => {
+                if self.active_tab == Tab::Processes {
+                    self.change_tree_depth(true).await;
+                }
+                false
+            }
+            KeyCode::Char('-') => {
+                if self.active_tab == Tab::Processes {
+                    self.change_tree_depth(false).await;
+                }
+                false
+            }
 
             // Process actions
             KeyCode::Char('k') => {

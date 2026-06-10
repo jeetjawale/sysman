@@ -307,6 +307,7 @@ pub fn process_sort_label(sort: crate::cli::ProcessSort) -> &'static str {
         crate::cli::ProcessSort::Memory => "memory",
         crate::cli::ProcessSort::Pid => "pid",
         crate::cli::ProcessSort::Name => "name",
+        crate::cli::ProcessSort::User => "user",
     }
 }
 

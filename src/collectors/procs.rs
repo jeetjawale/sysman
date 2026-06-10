@@ -71,6 +71,16 @@ pub fn collect_processes(
         ProcessSort::Memory => processes.sort_by_key(|(_, process)| Reverse(process.memory())),
         ProcessSort::Pid => processes.sort_by_key(|(pid, _)| pid.as_u32()),
         ProcessSort::Name => processes.sort_by(|a, b| a.1.name().cmp(b.1.name())),
+        ProcessSort::User => processes.sort_by(|a, b| {
+            a.1.user_id()
+                .map(|u| u.to_string())
+                .unwrap_or_else(|| "unknown".into())
+                .cmp(
+                    &b.1.user_id()
+                        .map(|u| u.to_string())
+                        .unwrap_or_else(|| "unknown".into()),
+                )
+        }),
     }
 
     processes

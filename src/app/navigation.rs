@@ -13,7 +13,8 @@ impl App {
             ProcessSort::Cpu => ProcessSort::Memory,
             ProcessSort::Memory => ProcessSort::Pid,
             ProcessSort::Pid => ProcessSort::Name,
-            ProcessSort::Name => ProcessSort::Cpu,
+            ProcessSort::Name => ProcessSort::User,
+            ProcessSort::User => ProcessSort::Cpu,
         };
     }
 
@@ -26,6 +27,61 @@ impl App {
             ProcessViewMode::Container => ProcessViewMode::Flat,
         };
         self.process_scroll = 0;
+        self.refresh_selected_process_details().await;
+    }
+
+    pub(crate) async fn change_tree_depth(&mut self, increase: bool) {
+        if self.process_view != ProcessViewMode::Tree {
+            return;
+        }
+
+        let selected_pid;
+        let found_index;
+        let rows_len;
+
+        {
+            let snapshot = self.snapshot.read_recovered();
+            selected_pid = self.selected_process(&snapshot).map(|p| p.pid.clone());
+
+            if increase {
+                self.process_tree_depth = self.process_tree_depth.saturating_add(1);
+            } else {
+                self.process_tree_depth = self.process_tree_depth.saturating_sub(1);
+            }
+
+            let rows = self.process_view_rows(&snapshot);
+            rows_len = rows.len();
+
+            if let Some(pid) = &selected_pid {
+                let mut current_search_pid = Some(pid.clone());
+                let mut tmp_found_index = None;
+                while let Some(search_pid) = current_search_pid.take() {
+                    if let Some(idx) = rows.iter().position(|r| r.process.pid == search_pid) {
+                        tmp_found_index = Some(idx);
+                        break;
+                    } else {
+                        if let Some(parent_pid) = snapshot
+                            .processes
+                            .iter()
+                            .find(|p| p.pid == search_pid)
+                            .and_then(|p| p.parent_pid.clone())
+                        {
+                            current_search_pid = Some(parent_pid);
+                        }
+                    }
+                }
+                found_index = tmp_found_index;
+            } else {
+                found_index = None;
+            }
+        }
+
+        if let Some(idx) = found_index {
+            self.process_scroll = idx;
+        } else {
+            self.process_scroll = self.process_scroll.min(rows_len.saturating_sub(1));
+        }
+
         self.refresh_selected_process_details().await;
     }
 
@@ -248,12 +304,15 @@ impl App {
         &'a self,
         snapshot: &'a Snapshot,
     ) -> Vec<ProcessViewRow<'a>> {
-        let filtered = self.filtered_processes(snapshot);
+        let mut filtered = self.filtered_processes(snapshot);
         match self.process_view {
-            ProcessViewMode::Flat => filtered
-                .into_iter()
-                .map(|process| ProcessViewRow { process, depth: 0 })
-                .collect(),
+            ProcessViewMode::Flat => {
+                Self::sort_processes_slice(&mut filtered, self.process_sort);
+                filtered
+                    .into_iter()
+                    .map(|process| ProcessViewRow { process, depth: 0 })
+                    .collect()
+            }
             ProcessViewMode::User => {
                 let mut grouped = filtered;
                 let mut user_cpu = HashMap::new();
@@ -321,16 +380,6 @@ impl App {
     }
 
     fn process_tree_rows<'a>(&'a self, filtered: Vec<&'a ProcessRow>) -> Vec<ProcessViewRow<'a>> {
-        fn sort_processes(processes: &mut [&ProcessRow], sort: ProcessSort) {
-            match sort {
-                ProcessSort::Cpu => processes
-                    .sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then_with(|| a.name.cmp(&b.name))),
-                ProcessSort::Memory => processes.sort_by_key(|p| std::cmp::Reverse(p.memory)),
-                ProcessSort::Pid => processes.sort_by_key(|p| p.pid.parse::<u32>().unwrap_or(0)),
-                ProcessSort::Name => processes.sort_by_key(|p| &p.name),
-            }
-        }
-
         fn visit<'a>(
             process: &'a ProcessRow,
             depth: usize,
@@ -338,16 +387,19 @@ impl App {
             children: &HashMap<String, Vec<&'a ProcessRow>>,
             visited: &mut HashSet<String>,
             sort: ProcessSort,
+            max_depth: usize,
         ) {
             if !visited.insert(process.pid.clone()) {
                 return;
             }
-            out.push(ProcessViewRow { process, depth });
-            if let Some(kids) = children.get(&process.pid) {
-                let mut ordered = kids.clone();
-                sort_processes(&mut ordered, sort);
-                for child in ordered {
-                    visit(child, depth + 1, out, children, visited, sort);
+            if depth <= max_depth {
+                out.push(ProcessViewRow { process, depth });
+                if let Some(kids) = children.get(&process.pid) {
+                    let mut ordered = kids.clone();
+                    App::sort_processes_slice(&mut ordered, sort);
+                    for child in ordered {
+                        visit(child, depth + 1, out, children, visited, sort, max_depth);
+                    }
                 }
             }
         }
@@ -371,7 +423,7 @@ impl App {
                 None => true,
             })
             .collect();
-        sort_processes(&mut roots, self.process_sort);
+        Self::sort_processes_slice(&mut roots, self.process_sort);
 
         let mut out = Vec::with_capacity(filtered.len());
         let mut visited = HashSet::new();
@@ -383,6 +435,7 @@ impl App {
                 &children,
                 &mut visited,
                 self.process_sort,
+                self.process_tree_depth,
             );
         }
 
@@ -638,5 +691,17 @@ impl App {
         };
         iter.filter(|line| crate::app::types::logs_matches_level(line, self.logs_level_filter))
             .collect()
+    }
+
+    fn sort_processes_slice(processes: &mut [&ProcessRow], sort: ProcessSort) {
+        match sort {
+            ProcessSort::Cpu => {
+                processes.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then_with(|| a.name.cmp(&b.name)))
+            }
+            ProcessSort::Memory => processes.sort_by_key(|p| std::cmp::Reverse(p.memory)),
+            ProcessSort::Pid => processes.sort_by_key(|p| p.pid.parse::<u32>().unwrap_or(0)),
+            ProcessSort::Name => processes.sort_by_key(|p| &p.name),
+            ProcessSort::User => processes.sort_by_key(|p| &p.user),
+        }
     }
 }

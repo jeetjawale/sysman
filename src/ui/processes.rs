@@ -322,6 +322,7 @@ fn process_guidance<'a>(app: &'a App, snapshot: &'a Snapshot) -> List<'a> {
         ListItem::new("• `Space` multiselect, `Esc` clear"),
         ListItem::new("• `s` cycles CPU → memory → pid → name"),
         ListItem::new("• `p` cycles view: flat → tree → user → service → container"),
+        ListItem::new("• `+`/`-` changes tree depth"),
         ListItem::new("• `x` term, `z` kill, `n` renice, `a` pin core"),
         ListItem::new("• `j/k` to scroll, `gg/G` top/bottom"),
     ];
