@@ -354,7 +354,7 @@ pub async fn run_dns_lookup(
     if target.trim().is_empty() {
         return vec!["Empty lookup target".into()];
     }
-    let getent = provider.run("getent", &["ahosts", target]).await;
+    let getent = provider.run("getent", &["ahosts", "--", target]).await;
     if let Ok(output) = getent
         && output.success
     {

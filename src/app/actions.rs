@@ -1,7 +1,5 @@
 use crate::app::App;
 use crate::collectors::{self, RwLockExt};
-use std::sync::Arc;
-use super::NetworkToolsEvent;
 
 impl App {
     pub(crate) async fn kill_selected_process(&mut self, force: bool) {
@@ -207,82 +205,64 @@ impl App {
     }
 
     pub(crate) async fn run_network_tools(&mut self) {
-        let target = self.network_tool_value.trim();
+        let target = self.network_tool_value.trim().to_string();
         if target.is_empty() {
             self.status_line = "Network tools target is empty".into();
             return;
         }
 
+        // Add option injection guard
         if target.starts_with('-') {
-            self.status_line = "Invalid target: cannot start with a dash".into();
+            self.status_line = "Invalid target: target cannot start with a dash".into();
             return;
         }
 
-        let (tx, rx) = std::sync::mpsc::channel();
-        self.network_tools_receiver = Some(rx);
-
-        let provider = Arc::clone(&self.provider);
-        let target = target.to_string();
-
-        self.status_line = format!("Running network diagnostics for {}...", target);
+        self.status_line = format!("Network tools running in background for {}...", target);
+        self.network_tool_loading = true;
         self.network_tool_output.clear();
-        self.network_tool_output.push(format!("Target: {target}"));
-        self.network_tool_output.push(String::new());
-        self.network_tool_output.push("Running diagnostics...".into());
+        self.network_tool_output.push(format!("Running network tools for {}...", target));
 
+        let (sender, receiver) = std::sync::mpsc::channel();
+        self.network_tool_receiver = Some(receiver);
+
+        let provider = std::sync::Arc::clone(&self.provider);
         tokio::spawn(async move {
             let mut output = Vec::new();
             output.push(format!("Target: {target}"));
             output.push(String::new());
-
-            // 1. DNS
-            let _ = tx.send(NetworkToolsEvent::Update({
-                let mut temp = output.clone();
-                temp.push("DNS (running...)".into());
-                temp
-            }));
-            let dns = collectors::netstat::run_dns_lookup(provider.as_ref(), &target, 6).await;
             output.push("DNS".into());
-            output.extend(dns.into_iter().map(|line| format!("  {line}")));
+            output.extend(
+                collectors::netstat::run_dns_lookup(provider.as_ref(), &target, 6)
+                    .await
+                    .into_iter()
+                    .map(|line| format!("  {line}")),
+            );
             output.push(String::new());
-
-            // 2. Ping
-            let _ = tx.send(NetworkToolsEvent::Update({
-                let mut temp = output.clone();
-                temp.push("Ping (running...)".into());
-                temp
-            }));
-            let ping = collectors::netstat::run_ping(provider.as_ref(), &target, 6).await;
             output.push("Ping".into());
-            output.extend(ping.into_iter().map(|line| format!("  {line}")));
+            output.extend(
+                collectors::netstat::run_ping(provider.as_ref(), &target, 6)
+                    .await
+                    .into_iter()
+                    .map(|line| format!("  {line}")),
+            );
             output.push(String::new());
-
-            // 3. Traceroute
-            let _ = tx.send(NetworkToolsEvent::Update({
-                let mut temp = output.clone();
-                temp.push("Traceroute (running...)".into());
-                temp
-            }));
-            let trace = collectors::netstat::run_traceroute(provider.as_ref(), &target, 6).await;
             output.push("Traceroute".into());
-            output.extend(trace.into_iter().map(|line| format!("  {line}")));
+            output.extend(
+                collectors::netstat::run_traceroute(provider.as_ref(), &target, 6)
+                    .await
+                    .into_iter()
+                    .map(|line| format!("  {line}")),
+            );
             output.push(String::new());
-
-            // 4. HTTP Probe
-            let _ = tx.send(NetworkToolsEvent::Update({
-                let mut temp = output.clone();
-                temp.push("HTTP Probe (running...)".into());
-                temp
-            }));
-            let http = collectors::netstat::run_http_probe(provider.as_ref(), &target, 4).await;
             output.push("HTTP probe".into());
-            output.extend(http.into_iter().map(|line| format!("  {line}")));
+            output.extend(
+                collectors::netstat::run_http_probe(provider.as_ref(), &target, 4)
+                    .await
+                    .into_iter()
+                    .map(|line| format!("  {line}")),
+            );
 
-            let status = format!("Network diagnostics complete for {target}");
-            let _ = tx.send(NetworkToolsEvent::Complete {
-                output,
-                status,
-            });
+            let _ = sender.send(output);
         });
     }
 

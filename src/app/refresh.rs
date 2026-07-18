@@ -1,4 +1,4 @@
-use crate::app::types::{DiskScanEvent, NetworkToolsEvent, average_gpu_metric, is_error_line, push_history_value};
+use crate::app::types::{DiskScanEvent, average_gpu_metric, is_error_line, push_history_value};
 use crate::app::{App, HISTORY_CAPACITY, LogSourceFilter, NetworkInterfaceView, Snapshot, Tab};
 use crate::collectors::{self, RwLockExt};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -580,80 +580,70 @@ impl App {
     }
 
     pub(crate) fn poll_background_jobs(&mut self) {
-        if let Some(receiver) = self.network_tools_receiver.take() {
+        if let Some(receiver) = self.disk_scan_receiver.take() {
             let mut keep_receiver = true;
             loop {
                 match receiver.try_recv() {
-                    Ok(NetworkToolsEvent::Update(output)) => {
-                        self.network_tool_output = output;
+                    Ok(DiskScanEvent::Progress(progress)) => {
+                        self.disk_scan_progress = Some(progress);
                     }
-                    Ok(NetworkToolsEvent::Complete { output, status }) => {
-                        self.network_tool_output = output;
-                        self.status_line = status;
+                    Ok(DiskScanEvent::Complete {
+                        mount,
+                        dir_rows,
+                        large_rows,
+                    }) => {
+                        self.dir_scan_target = Some(mount.clone());
+                        self.dir_scan_rows = dir_rows;
+                        self.large_file_rows = large_rows;
+                        self.disk_scan_in_progress = false;
+                        self.disk_scan_progress = None;
+                        self.disk_scan_started_at = None;
+                        self.status_line = format!(
+                            "Disk scan complete for {mount} (depth {}, {} dirs, {} files)",
+                            self.dir_scan_depth,
+                            self.dir_scan_rows.len(),
+                            self.large_file_rows.len()
+                        );
                         keep_receiver = false;
                     }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    Ok(DiskScanEvent::Failed(error)) => {
+                        self.disk_scan_in_progress = false;
+                        self.disk_scan_progress = None;
+                        self.disk_scan_started_at = None;
+                        self.status_line = error;
+                        keep_receiver = false;
+                    }
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        self.disk_scan_in_progress = false;
+                        self.disk_scan_progress = None;
+                        self.disk_scan_started_at = None;
+                        self.status_line = "Disk scan worker disconnected".into();
                         keep_receiver = false;
                         break;
                     }
                 }
             }
             if keep_receiver {
-                self.network_tools_receiver = Some(receiver);
+                self.disk_scan_receiver = Some(receiver);
             }
         }
 
-        let Some(receiver) = self.disk_scan_receiver.take() else {
-            return;
-        };
-
-        let mut keep_receiver = true;
-        loop {
+        if let Some(receiver) = self.network_tool_receiver.take() {
             match receiver.try_recv() {
-                Ok(DiskScanEvent::Progress(progress)) => {
-                    self.disk_scan_progress = Some(progress);
+                Ok(output) => {
+                    self.network_tool_output = output;
+                    self.network_tool_loading = false;
+                    self.status_line = "Network diagnostics complete".into();
                 }
-                Ok(DiskScanEvent::Complete {
-                    mount,
-                    dir_rows,
-                    large_rows,
-                }) => {
-                    self.dir_scan_target = Some(mount.clone());
-                    self.dir_scan_rows = dir_rows;
-                    self.large_file_rows = large_rows;
-                    self.disk_scan_in_progress = false;
-                    self.disk_scan_progress = None;
-                    self.disk_scan_started_at = None;
-                    self.status_line = format!(
-                        "Disk scan complete for {mount} (depth {}, {} dirs, {} files)",
-                        self.dir_scan_depth,
-                        self.dir_scan_rows.len(),
-                        self.large_file_rows.len()
-                    );
-                    keep_receiver = false;
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.network_tool_receiver = Some(receiver);
                 }
-                Ok(DiskScanEvent::Failed(error)) => {
-                    self.disk_scan_in_progress = false;
-                    self.disk_scan_progress = None;
-                    self.disk_scan_started_at = None;
-                    self.status_line = error;
-                    keep_receiver = false;
-                }
-                Err(mpsc::TryRecvError::Empty) => break,
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    self.disk_scan_in_progress = false;
-                    self.disk_scan_progress = None;
-                    self.disk_scan_started_at = None;
-                    self.status_line = "Disk scan worker disconnected".into();
-                    keep_receiver = false;
-                    break;
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.network_tool_loading = false;
+                    self.status_line = "Network tools worker disconnected".into();
                 }
             }
-        }
-
-        if keep_receiver {
-            self.disk_scan_receiver = Some(receiver);
         }
     }
 
