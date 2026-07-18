@@ -13,15 +13,41 @@ pub struct CommandOutput {
     pub success: bool,
 }
 
+use std::collections::HashMap;
+use std::sync::{OnceLock, RwLock};
+
+static WHICH_CACHE: OnceLock<RwLock<HashMap<String, bool>>> = OnceLock::new();
+
 pub struct RealProvider;
 
 #[async_trait]
 impl CommandProvider for RealProvider {
     async fn run(&self, command: &str, args: &[&str]) -> Result<CommandOutput> {
-        let mut out = tokio::process::Command::new(command)
-            .args(args)
-            .output()
-            .await?;
+        if command == "which" && args.len() == 1 {
+            let binary = args[0].to_string();
+            let cache = WHICH_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+            {
+                let read_guard = cache.read().unwrap();
+                if let Some(&exists) = read_guard.get(&binary) {
+                    return Ok(CommandOutput {
+                        stdout: if exists { format!("/usr/bin/{binary}\n") } else { String::new() },
+                        stderr: String::new(),
+                        success: exists,
+                    });
+                }
+            }
+        }
+
+        let output_result = tokio::time::timeout(
+            tokio::time::Duration::from_millis(2000),
+            tokio::process::Command::new(command).args(args).output()
+        ).await;
+
+        let mut out = match output_result {
+            Ok(Ok(o)) => o,
+            Ok(Err(e)) => return Err(e.into()),
+            Err(_) => return Err(anyhow::anyhow!("Command '{}' timed out after 2.0 seconds", command)),
+        };
 
         // If the command failed with a permission-like error, try with sudo non-interactive.
         // List of common tools that often require root for full functionality.
@@ -48,20 +74,30 @@ impl CommandProvider for RealProvider {
         if priv_commands.contains(&command) && look_like_permission {
             let mut sudo_args = vec!["-n", command];
             sudo_args.extend_from_slice(args);
-            if let Ok(sudo_out) = tokio::process::Command::new("sudo")
-                .args(&sudo_args)
-                .output()
-                .await
+            let sudo_result = tokio::time::timeout(
+                tokio::time::Duration::from_millis(2000),
+                tokio::process::Command::new("sudo").args(&sudo_args).output()
+            ).await;
+
+            if let Ok(Ok(sudo_out)) = sudo_result
                 && sudo_out.status.success()
             {
                 out = sudo_out;
             }
         }
 
+        let success = out.status.success();
+        if command == "which" && args.len() == 1 {
+            let binary = args[0].to_string();
+            let cache = WHICH_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+            let mut write_guard = cache.write().unwrap();
+            write_guard.insert(binary, success);
+        }
+
         Ok(CommandOutput {
             stdout: String::from_utf8_lossy(&out.stdout).to_string(),
             stderr: String::from_utf8_lossy(&out.stderr).to_string(),
-            success: out.status.success(),
+            success,
         })
     }
 }
