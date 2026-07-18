@@ -45,6 +45,9 @@ impl App {
     }
 
     pub(crate) async fn refresh(&mut self) {
+        #[cfg(feature = "debug-ui")]
+        let collect_start = Instant::now();
+
         let elapsed = self.last_refresh.elapsed().as_secs_f64().max(1.0);
 
         // Fast lane refresh for essential UI metrics (CPU/Mem/Network rates)
@@ -72,6 +75,11 @@ impl App {
             collectors::netstat::collect_interface_link_details(self.provider.as_ref()).await;
         self.interfaces =
             self.collect_interface_views(&interface_addresses, &interface_link_details, elapsed);
+
+        #[cfg(feature = "debug-ui")]
+        {
+            self.ui.debug_hud.last_collect_ms = collect_start.elapsed().as_secs_f64() * 1000.0;
+        }
 
         // History pushing
         self.push_histories(&snapshot, elapsed);

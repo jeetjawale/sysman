@@ -1,13 +1,13 @@
-mod animation;
-mod app;
-mod cli;
-pub(crate) mod collectors;
-mod commands;
-mod config;
-mod event;
-mod theme;
-mod ui;
-pub(crate) mod view;
+pub mod animation;
+pub mod app;
+pub mod cli;
+pub mod collectors;
+pub mod commands;
+pub mod config;
+pub mod event;
+pub mod theme;
+pub mod ui;
+pub mod view;
 
 use anyhow::Result;
 use clap::Parser;

@@ -34,6 +34,8 @@ impl ViewModel {
         refresh_count: u64,
         snapshot: &crate::collectors::Snapshot,
     ) {
+        let span = tracing::span!(tracing::Level::TRACE, "ViewModel::update", refresh_count);
+        let _enter = span.enter();
         let snapshot_changed = refresh_count != self.last_refresh_count;
         self.processes.update(
             process_sort,

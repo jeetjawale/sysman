@@ -4,7 +4,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::Receiver;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum Tab {
+pub enum Tab {
     #[default]
     Overview,
     Cpu,
@@ -21,7 +21,7 @@ pub(crate) enum Tab {
 }
 
 #[derive(Default)]
-pub(crate) struct HistoryStore {
+pub struct HistoryStore {
     pub cpu_total: VecDeque<u64>,
     pub cpu_temp: VecDeque<u64>,
     pub memory_used: VecDeque<u64>,
@@ -40,7 +40,7 @@ pub(crate) struct HistoryStore {
 }
 
 #[derive(Clone)]
-pub(crate) struct NetworkInterfaceView {
+pub struct NetworkInterfaceView {
     pub name: String,
     pub addresses: String,
     pub state: String,
@@ -53,7 +53,7 @@ pub(crate) struct NetworkInterfaceView {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ProcessViewMode {
+pub enum ProcessViewMode {
     Flat,
     Tree,
     User,
@@ -62,7 +62,7 @@ pub(crate) enum ProcessViewMode {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LogLevelFilter {
+pub enum LogLevelFilter {
     All,
     Error,
     Warn,
@@ -70,7 +70,7 @@ pub(crate) enum LogLevelFilter {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LogSourceFilter {
+pub enum LogSourceFilter {
     All,
     Journal,
     Syslog,
@@ -78,7 +78,7 @@ pub(crate) enum LogSourceFilter {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ConnectionStateFilter {
+pub enum ConnectionStateFilter {
     All,
     Established,
     Listen,
@@ -87,13 +87,13 @@ pub(crate) enum ConnectionStateFilter {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct ProcessViewRow<'a> {
+pub struct ProcessViewRow<'a> {
     pub process: &'a ProcessRow,
     pub depth: usize,
 }
 
 #[derive(Clone)]
-pub(crate) struct MemoryLeakSuspect {
+pub struct MemoryLeakSuspect {
     pub pid: String,
     pub name: String,
     pub current_memory: u64,
@@ -101,7 +101,7 @@ pub(crate) struct MemoryLeakSuspect {
     pub streak: u8,
 }
 
-pub(crate) enum DiskScanEvent {
+pub enum DiskScanEvent {
     Progress(String),
     Complete {
         mount: String,
@@ -112,12 +112,12 @@ pub(crate) enum DiskScanEvent {
 }
 
 #[derive(Clone)]
-pub(crate) struct SettingsState {
+pub struct SettingsState {
     pub working_config: Config,
     pub selected_index: usize,
 }
 
-pub(crate) struct UiState {
+pub struct UiState {
     pub active_tab: Tab,
     pub process_scroll: usize,
     pub container_scroll: usize,
@@ -164,16 +164,26 @@ pub(crate) struct UiState {
     pub network_tool_output: Vec<String>,
     pub container_logs: Vec<String>,
     pub container_logs_error: Option<String>,
+    #[cfg(feature = "debug-ui")]
+    pub debug_hud: DebugHudState,
 }
 
-pub(crate) struct SelectionState {
+#[cfg(feature = "debug-ui")]
+pub struct DebugHudState {
+    pub show: bool,
+    pub draw_count: u64,
+    pub last_draw_ms: f64,
+    pub last_collect_ms: f64,
+}
+
+pub struct SelectionState {
     pub selected_pids: std::collections::HashSet<String>,
     pub selected_services: std::collections::HashSet<String>,
     pub container_logs_id: Option<String>,
     pub pending_g: bool,
 }
 
-pub(crate) struct OverlayState {
+pub struct OverlayState {
     pub settings_open: bool,
     pub settings_state: Option<SettingsState>,
     pub renice_input: bool,
@@ -190,19 +200,19 @@ pub(crate) struct OverlayState {
 
 #[derive(Clone)]
 #[allow(dead_code)]
-pub(crate) enum ConfirmationAction {
+pub enum ConfirmationAction {
     KillProcess { pids: Vec<String>, name: String, force: bool },
     KillConnection { local: String, remote: String },
     StopService { services: Vec<String>, name: String },
 }
 
 #[derive(Clone)]
-pub(crate) struct ConfirmationDialog {
+pub struct ConfirmationDialog {
     pub message: String,
     pub action: ConfirmationAction,
 }
 
-pub(crate) struct BackgroundJobs {
+pub struct BackgroundJobs {
     pub disk_scan_receiver: Option<Receiver<DiskScanEvent>>,
     pub disk_scan_in_progress: bool,
     pub disk_scan_progress: Option<String>,

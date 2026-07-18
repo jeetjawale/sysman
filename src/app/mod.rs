@@ -23,7 +23,7 @@ mod navigation;
 mod refresh;
 mod types;
 
-pub(crate) use types::*;
+pub use types::*;
 
 const TICK_RATE: Duration = Duration::from_millis(100);
 
@@ -91,7 +91,15 @@ async fn run_app(
                     &snapshot,
                 );
             }
+            #[cfg(feature = "debug-ui")]
+            let draw_start = Instant::now();
+
             terminal.draw(|frame| app.draw(frame))?;
+            #[cfg(feature = "debug-ui")]
+            {
+                app.ui.debug_hud.last_draw_ms = draw_start.elapsed().as_secs_f64() * 1000.0;
+                app.ui.debug_hud.draw_count += 1;
+            }
             should_redraw = false;
         }
 
@@ -133,11 +141,11 @@ async fn run_app(
 // App state
 // ---------------------------------------------------------------------------
 
-pub(crate) struct App {
-    pub(crate) ui: UiState,
-    pub(crate) selection: SelectionState,
-    pub(crate) overlay: OverlayState,
-    pub(crate) jobs: BackgroundJobs,
+pub struct App {
+    pub ui: UiState,
+    pub selection: SelectionState,
+    pub overlay: OverlayState,
+    pub jobs: BackgroundJobs,
 
     pub snapshot: Arc<RwLock<Snapshot>>,
     pub refresh_count: u64,
@@ -163,9 +171,9 @@ pub(crate) struct App {
     pub(crate) last_major_faults: Option<u64>,
     pub(crate) process_memory_baseline: HashMap<String, u64>,
     pub(crate) process_growth_streaks: HashMap<String, u8>,
-    pub(crate) view_model: crate::view::ViewModel,
-    pub(crate) config: crate::config::Config,
-    pub(crate) refresh_interval: Duration,
+    pub view_model: crate::view::ViewModel,
+    pub config: crate::config::Config,
+    pub refresh_interval: Duration,
     pub collector_errors: std::collections::HashMap<String, String>,
     pub scheduler_rx:
         Option<tokio::sync::mpsc::UnboundedReceiver<crate::collectors::CollectorOutput>>,
@@ -273,6 +281,13 @@ impl App {
                 network_tool_output: Vec::new(),
                 container_logs: Vec::new(),
                 container_logs_error: None,
+                #[cfg(feature = "debug-ui")]
+                debug_hud: DebugHudState {
+                    show: false,
+                    draw_count: 0,
+                    last_draw_ms: 0.0,
+                    last_collect_ms: 0.0,
+                },
             },
             selection: SelectionState {
                 selected_pids: std::collections::HashSet::new(),
@@ -292,6 +307,7 @@ impl App {
                 network_tool_value: String::new(),
                 logs_regex_input: false,
                 logs_since_input: false,
+                confirmation: None,
             },
             jobs: BackgroundJobs {
                 disk_scan_receiver: None,
@@ -337,7 +353,9 @@ impl App {
         }
     }
 
-    pub(crate) fn draw(&mut self, frame: &mut Frame) {
+    pub fn draw(&mut self, frame: &mut Frame) {
+        let span = tracing::span!(tracing::Level::TRACE, "App::draw", tab = ?self.ui.active_tab);
+        let _enter = span.enter();
         let area = frame.area();
         let main_area = Layout::default()
             .direction(Direction::Vertical)
@@ -374,6 +392,15 @@ impl App {
 
         if self.overlay.settings_open {
             ui::settings::draw(frame, area, self);
+        }
+
+        if self.overlay.confirmation.is_some() {
+            ui::confirmation::draw(frame, area, self);
+        }
+
+        #[cfg(feature = "debug-ui")]
+        if self.ui.debug_hud.show {
+            self.draw_debug_hud(frame);
         }
     }
 
@@ -464,6 +491,52 @@ impl App {
                     .bg(self.theme.selection_bg)
                     .add_modifier(Modifier::BOLD),
             )
-            .style(Style::default().fg(self.theme.inactive_tab))
+    }
+
+    #[cfg(feature = "debug-ui")]
+    fn draw_debug_hud(&self, frame: &mut Frame) {
+        use ratatui::widgets::{Block, Borders, Paragraph};
+        
+        let area = frame.area();
+        let hud_area = Rect {
+            x: area.x + area.width.saturating_sub(37),
+            y: area.y + 2,
+            width: 35.min(area.width),
+            height: 7.min(area.height),
+        };
+
+        if hud_area.width == 0 || hud_area.height == 0 {
+            return;
+        }
+
+        frame.render_widget(ratatui::widgets::Clear, hud_area);
+
+        let block = Block::default()
+            .title(" Performance HUD ")
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(self.theme.status_info))
+            .bg(Color::Black);
+
+        let lines = vec![
+            Line::from(vec![
+                Span::styled("Draw Duration: ", Style::default().fg(self.theme.text_secondary)),
+                Span::styled(format!("{:.2} ms", self.ui.debug_hud.last_draw_ms), Style::default().fg(self.theme.brand)),
+            ]),
+            Line::from(vec![
+                Span::styled("Draw Count:    ", Style::default().fg(self.theme.text_secondary)),
+                Span::raw(self.ui.debug_hud.draw_count.to_string()),
+            ]),
+            Line::from(vec![
+                Span::styled("Collect Time:  ", Style::default().fg(self.theme.text_secondary)),
+                Span::styled(format!("{:.2} ms", self.ui.debug_hud.last_collect_ms), Style::default().fg(self.theme.brand)),
+            ]),
+            Line::from(vec![
+                Span::styled("Refresh Count: ", Style::default().fg(self.theme.text_secondary)),
+                Span::raw(self.refresh_count.to_string()),
+            ]),
+        ];
+
+        let p = Paragraph::new(lines).block(block);
+        frame.render_widget(p, hud_area);
     }
 }
