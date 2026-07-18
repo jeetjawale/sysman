@@ -1,4 +1,4 @@
-use crate::app::types::{DiskScanEvent, average_gpu_metric, is_error_line, push_history_value};
+use crate::app::types::{DiskScanEvent, NetworkToolsEvent, average_gpu_metric, is_error_line, push_history_value};
 use crate::app::{App, HISTORY_CAPACITY, LogSourceFilter, NetworkInterfaceView, Snapshot, Tab};
 use crate::collectors::{self, RwLockExt};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -350,6 +350,9 @@ impl App {
         self.process_memory_baseline = current_memory_map;
         self.process_growth_streaks
             .retain(|pid, _| self.process_memory_baseline.contains_key(pid));
+        self.histories
+            .process_cpu
+            .retain(|pid, _| self.process_memory_baseline.contains_key(pid));
         leak_rows.sort_by(|a, b| {
             b.growth_rate
                 .cmp(&a.growth_rate)
@@ -577,6 +580,30 @@ impl App {
     }
 
     pub(crate) fn poll_background_jobs(&mut self) {
+        if let Some(receiver) = self.network_tools_receiver.take() {
+            let mut keep_receiver = true;
+            loop {
+                match receiver.try_recv() {
+                    Ok(NetworkToolsEvent::Update(output)) => {
+                        self.network_tool_output = output;
+                    }
+                    Ok(NetworkToolsEvent::Complete { output, status }) => {
+                        self.network_tool_output = output;
+                        self.status_line = status;
+                        keep_receiver = false;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        keep_receiver = false;
+                        break;
+                    }
+                }
+            }
+            if keep_receiver {
+                self.network_tools_receiver = Some(receiver);
+            }
+        }
+
         let Some(receiver) = self.disk_scan_receiver.take() else {
             return;
         };

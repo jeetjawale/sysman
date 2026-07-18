@@ -110,6 +110,14 @@ pub(crate) enum DiskScanEvent {
     Failed(String),
 }
 
+pub(crate) enum NetworkToolsEvent {
+    Update(Vec<String>),
+    Complete {
+        output: Vec<String>,
+        status: String,
+    },
+}
+
 #[derive(Clone)]
 pub(crate) struct SettingsState {
     pub working_config: Config,

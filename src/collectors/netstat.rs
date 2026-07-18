@@ -390,7 +390,7 @@ pub async fn run_ping(provider: &dyn CommandProvider, target: &str, limit: usize
     if target.trim().is_empty() {
         return vec!["Empty ping target".into()];
     }
-    let output = provider.run("ping", &["-c", "2", "-W", "1", target]).await;
+    let output = provider.run("ping", &["-c", "2", "-W", "1", "--", target]).await;
     let Ok(output) = output else {
         return vec!["Ping command unavailable".into()];
     };
@@ -421,7 +421,7 @@ pub async fn run_traceroute(
         return vec!["Empty traceroute target".into()];
     }
 
-    let tracepath = provider.run("tracepath", &["-n", target]).await;
+    let tracepath = provider.run("tracepath", &["-n", "--", target]).await;
     if let Ok(output) = tracepath
         && output.success
     {
@@ -433,7 +433,7 @@ pub async fn run_traceroute(
             .collect();
     }
 
-    let traceroute = provider.run("traceroute", &["-n", "-m", "6", target]).await;
+    let traceroute = provider.run("traceroute", &["-n", "-m", "6", "--", target]).await;
     let Ok(output) = traceroute else {
         return vec!["Traceroute command unavailable".into()];
     };
@@ -480,6 +480,7 @@ pub async fn run_http_probe(
                 "3",
                 "-w",
                 "code=%{http_code} ip=%{remote_ip} connect=%{time_connect}s total=%{time_total}s",
+                "--",
                 &host,
             ],
         )
