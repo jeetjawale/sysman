@@ -57,25 +57,64 @@ async fn run_app(
 ) -> Result<()> {
     app.refresh().await;
 
+    let mut should_redraw = true;
+
     loop {
+        let prev_refresh_count = app.refresh_count;
         app.poll_background_jobs();
         app.poll_scheduler();
-        terminal.draw(|frame| app.draw(frame))?;
 
-        if event::poll(TICK_RATE)?
-            && let Event::Key(key) = event::read()?
-            && app.handle_key(key).await
-        {
-            break;
+        if app.refresh_count != prev_refresh_count {
+            should_redraw = true;
+        }
+
+        if should_redraw {
+            {
+                let snapshot = app.snapshot.read_recovered();
+                app.view_model.update(
+                    app.process_sort,
+                    &app.process_filter,
+                    app.process_view,
+                    app.process_tree_depth,
+                    app.connection_state_filter,
+                    &app.logs_query,
+                    app.logs_level_filter,
+                    app.refresh_count,
+                    &snapshot,
+                );
+            }
+            terminal.draw(|frame| app.draw(frame))?;
+            should_redraw = false;
+        }
+
+        if event::poll(TICK_RATE)? {
+            let event = event::read()?;
+            match event {
+                Event::Key(key) => {
+                    if app.handle_key(key).await {
+                        break;
+                    }
+                    should_redraw = true;
+                }
+                Event::Resize(_, _) => {
+                    should_redraw = true;
+                }
+                _ => {}
+            }
         }
 
         // Tick animation frame
+        let old_anim = app.animation_frame;
         app.animation_frame = (app.animation_frame + 1) % 60;
         app.last_tick = Instant::now();
+        if app.animation_frame != old_anim && (app.active_tab == Tab::Overview || app.active_tab == Tab::Cpu) {
+            should_redraw = true;
+        }
 
         if app.last_refresh.elapsed() >= app.refresh_interval {
             app.refresh().await;
             app.is_loading = false;
+            should_redraw = true;
         }
     }
 
@@ -180,6 +219,7 @@ pub(crate) struct App {
     pub(crate) disk_scan_receiver: Option<Receiver<DiskScanEvent>>,
     pub(crate) network_tool_receiver: Option<Receiver<Vec<String>>>,
     pub(crate) network_tool_loading: bool,
+    pub(crate) view_model: crate::view::ViewModel,
     pub(crate) config: crate::config::Config,
     pub(crate) refresh_interval: Duration,
     pub collector_errors: std::collections::HashMap<String, String>,
@@ -317,6 +357,7 @@ impl App {
             container_logs_id: None,
             settings_open: false,
             settings_state: None,
+            view_model: crate::view::ViewModel::new(),
             config,
             refresh_interval,
             theme,

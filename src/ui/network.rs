@@ -108,7 +108,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
         .constraints([Constraint::Percentage(66), Constraint::Percentage(34)])
         .split(sections[2]);
 
-    let filtered_connections = app.filtered_connections(snapshot);
+    let filtered_connections: Vec<&collectors::netstat::ConnectionRow> = app.view_model.network.filtered_connections.iter().collect();
     let mut conn_state = TableState::default();
     conn_state.select(Some(app.connection_scroll));
     frame.render_stateful_widget(

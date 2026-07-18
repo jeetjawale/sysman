@@ -7,6 +7,7 @@ mod config;
 mod event;
 mod theme;
 mod ui;
+pub(crate) mod view;
 
 use anyhow::Result;
 use clap::Parser;

@@ -92,7 +92,7 @@ impl App {
             self.refresh_selected_service_failure_details().await;
         }
         if self.active_tab == Tab::Logs || self.active_tab == Tab::Overview {
-            self.refresh_logs_view().await;
+            // Deprecated: logs are collected in background LogsCollector now
         }
         if self.active_tab == Tab::Processes {
             self.refresh_selected_process_details().await;

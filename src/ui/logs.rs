@@ -1,4 +1,4 @@
-use crate::app::{App, LogLevelFilter, LogSourceFilter};
+use crate::app::{App, LogSourceFilter};
 use crate::collectors::{self, Snapshot};
 use crate::ui::widgets;
 use ratatui::{
@@ -13,15 +13,10 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
         .constraints([Constraint::Length(4), Constraint::Min(12)])
         .split(area);
 
-    let regex = if app.logs_query.trim().is_empty() {
-        None
-    } else {
-        Regex::new(app.logs_query.trim()).ok()
-    };
-
-    let journal_rows = filtered_logs(&app.logs_journal, app.logs_level_filter, regex.as_ref());
-    let syslog_rows = filtered_logs(&app.logs_syslog, app.logs_level_filter, regex.as_ref());
-    let dmesg_rows = filtered_logs(&app.logs_dmesg, app.logs_level_filter, regex.as_ref());
+    let journal_rows = &app.view_model.logs.journal_rows;
+    let syslog_rows = &app.view_model.logs.syslog_rows;
+    let dmesg_rows = &app.view_model.logs.dmesg_rows;
+    let regex = app.view_model.logs.compiled_regex.as_ref();
 
     frame.render_widget(
         logs_summary(app, &journal_rows, &syslog_rows, &dmesg_rows),
@@ -45,7 +40,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
                     &journal_rows,
                     app.logs_scroll,
                     panes[0].height.saturating_sub(3) as usize,
-                    regex.as_ref(),
+                    regex,
                 ),
                 panes[0],
             );
@@ -56,7 +51,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
                     &syslog_rows,
                     app.logs_scroll,
                     panes[1].height.saturating_sub(3) as usize,
-                    regex.as_ref(),
+                    regex,
                 ),
                 panes[1],
             );
@@ -67,7 +62,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
                     &dmesg_rows,
                     app.logs_scroll,
                     panes[2].height.saturating_sub(3) as usize,
-                    regex.as_ref(),
+                    regex,
                 ),
                 panes[2],
             );
@@ -79,7 +74,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
                 &journal_rows,
                 app.logs_scroll,
                 sections[1].height.saturating_sub(3) as usize,
-                regex.as_ref(),
+                regex,
             ),
             sections[1],
         ),
@@ -90,7 +85,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
                 &syslog_rows,
                 app.logs_scroll,
                 sections[1].height.saturating_sub(3) as usize,
-                regex.as_ref(),
+                regex,
             ),
             sections[1],
         ),
@@ -101,7 +96,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
                 &dmesg_rows,
                 app.logs_scroll,
                 sections[1].height.saturating_sub(3) as usize,
-                regex.as_ref(),
+                regex,
             ),
             sections[1],
         ),
@@ -211,31 +206,6 @@ fn log_panel<'a>(
     Paragraph::new(rows)
         .block(widgets::block(&app.theme, title))
         .wrap(Wrap { trim: false })
-}
-
-fn filtered_logs(lines: &[String], level: LogLevelFilter, regex: Option<&Regex>) -> Vec<String> {
-    lines
-        .iter()
-        .filter(|line| matches_level(line, level))
-        .filter(|line| match regex {
-            Some(re) => re.is_match(line),
-            None => true,
-        })
-        .cloned()
-        .collect()
-}
-
-fn matches_level(line: &str, level: LogLevelFilter) -> bool {
-    use crate::app::is_error_line;
-    let lower = line.to_ascii_lowercase();
-    let is_warn = lower.contains("warn");
-    let is_info = lower.contains("info");
-    match level {
-        LogLevelFilter::All => true,
-        LogLevelFilter::Error => is_error_line(line),
-        LogLevelFilter::Warn => is_warn,
-        LogLevelFilter::Info => is_info,
-    }
 }
 
 fn highlight_line(app: &App, line: &str, regex: Option<&Regex>) -> Line<'static> {
