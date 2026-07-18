@@ -72,10 +72,11 @@ impl Scheduler {
                     let Some(cmd) = cmd else { break; };
                     match cmd {
                         ConfigCommand::ReloadPlugins(enabled_ids) => {
-                            // 1. Stop tasks that are no longer enabled
+                            // 1. Stop tasks that are no longer enabled (except core and logs)
                             let active_ids: Vec<String> = self.active_tasks.keys().cloned().collect();
                             for id in active_ids {
-                                if !enabled_ids.contains(&id)
+                                if id != "core" && id != "logs"
+                                    && !enabled_ids.contains(&id)
                                     && let Some(token) = self.active_tasks.remove(&id)
                                 {
                                     token.cancel();
@@ -173,6 +174,21 @@ impl Scheduler {
                                         s.service_state_counts = p.counts;
                                         s.service_summary = summary;
                                         last_snapshot = Some(s);
+                                    } else if out.collector_id == "logs"
+                                        && let Some(p) = payload
+                                            .downcast_ref::<crate::collectors::logs::LogsPayload>()
+                                    {
+                                        shared.logs_journal = p.journal.clone();
+                                        shared.logs_syslog = p.syslog.clone();
+                                        shared.logs_dmesg = p.dmesg.clone();
+                                        shared.log_stats = p.stats.clone();
+
+                                        let mut s = last_snapshot.take().unwrap_or_default();
+                                        s.logs_journal = p.journal.clone();
+                                        s.logs_syslog = p.syslog.clone();
+                                        s.logs_dmesg = p.dmesg.clone();
+                                        s.log_stats = p.stats.clone();
+                                        last_snapshot = Some(s);
                                     } else if out.collector_id == "core"
                                         && let Some(snapshot_update) = payload.downcast_ref::<Snapshot>()
                                     {
@@ -202,6 +218,9 @@ impl Scheduler {
                                         shared.disk_io_rows = snapshot_update.disk_io_rows.clone();
                                         shared.smart_health_rows = snapshot_update.smart_health_rows.clone();
                                         shared.log_stats = snapshot_update.log_stats.clone();
+                                        shared.logs_journal = snapshot_update.logs_journal.clone();
+                                        shared.logs_syslog = snapshot_update.logs_syslog.clone();
+                                        shared.logs_dmesg = snapshot_update.logs_dmesg.clone();
                                         shared.hardware = snapshot_update.hardware.clone();
 
                                         last_snapshot = Some(snapshot_update.clone());

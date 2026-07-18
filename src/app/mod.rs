@@ -214,6 +214,7 @@ impl App {
         scheduler.add_collector(Arc::new(crate::collectors::CoreCollector::new()));
         scheduler.add_collector(Arc::new(crate::collectors::containers::ContainersCollector));
         scheduler.add_collector(Arc::new(crate::collectors::systemd::SystemdCollector));
+        scheduler.add_collector(Arc::new(crate::collectors::logs::LogsCollector));
 
         let shutdown_token = tokio_util::sync::CancellationToken::new();
         let scheduler_shutdown_token = shutdown_token.clone();

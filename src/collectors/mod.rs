@@ -71,9 +71,12 @@ pub struct Snapshot {
     pub service_state_counts: Option<ServiceStateCounts>,
     pub containers: Vec<containers::ContainerRow>,
     pub log_stats: LogStats,
+    pub logs_journal: Vec<String>,
+    pub logs_syslog: Vec<String>,
+    pub logs_dmesg: Vec<String>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct LogStats {
     #[allow(dead_code)]
     pub error_count: usize,
@@ -175,13 +178,10 @@ pub async fn collect_snapshot(
 
     let containers = previous.map(|p| p.containers.clone()).unwrap_or_default();
 
-    let log_stats = if filter.active_tab == crate::app::Tab::Logs
-        || filter.active_tab == crate::app::Tab::Overview
-    {
-        logs::collect_log_stats(provider).await
-    } else {
-        previous.map(|p| p.log_stats.clone()).unwrap_or_default()
-    };
+    let log_stats = previous.map(|p| p.log_stats.clone()).unwrap_or_default();
+    let logs_journal = previous.map(|p| p.logs_journal.clone()).unwrap_or_default();
+    let logs_syslog = previous.map(|p| p.logs_syslog.clone()).unwrap_or_default();
+    let logs_dmesg = previous.map(|p| p.logs_dmesg.clone()).unwrap_or_default();
 
     let load = System::load_average();
 
@@ -216,6 +216,9 @@ pub async fn collect_snapshot(
         service_state_counts,
         containers,
         log_stats,
+        logs_journal,
+        logs_syslog,
+        logs_dmesg,
     })
 }
 

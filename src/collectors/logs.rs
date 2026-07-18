@@ -149,6 +149,73 @@ pub async fn collect_dmesg_lines(provider: &dyn CommandProvider, limit: usize) -
     .collect()
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct LogsPayload {
+    pub journal: Vec<String>,
+    pub syslog: Vec<String>,
+    pub dmesg: Vec<String>,
+    pub stats: LogStats,
+}
+
+pub struct LogsCollector;
+
+#[async_trait::async_trait]
+impl super::Collector for LogsCollector {
+    fn metadata(&self) -> super::CollectorMeta {
+        super::CollectorMeta {
+            id: "logs",
+            name: "Logs",
+            strategy: super::RefreshStrategy::Fixed(std::time::Duration::from_secs(3)),
+            priority: 30,
+        }
+    }
+
+    async fn collect(
+        &self,
+        provider: &dyn CommandProvider,
+        previous: Option<&super::Snapshot>,
+    ) -> Result<super::CollectorOutput, super::CollectorError> {
+        let mut journal = previous.map(|p| p.logs_journal.clone()).unwrap_or_default();
+        if previous.is_none() {
+            // First run: fetch last 200 lines
+            journal = collect_journal_lines(provider, 200, None).await;
+        } else {
+            // Subsequent runs: fetch last 15s and merge/deduplicate
+            let new_lines = collect_journal_lines(provider, 200, Some("15 seconds ago")).await;
+            for line in new_lines {
+                if !journal.contains(&line) {
+                    journal.push(line);
+                }
+            }
+            if journal.len() > 200 {
+                let skip = journal.len() - 200;
+                journal = journal.into_iter().skip(skip).collect();
+            }
+        }
+
+        let syslog = collect_syslog_lines(provider, 200).await;
+        let dmesg = collect_dmesg_lines(provider, 200).await;
+        let stats = collect_log_stats(provider).await;
+
+        let payload = LogsPayload {
+            journal,
+            syslog,
+            dmesg,
+            stats,
+        };
+
+        Ok(super::CollectorOutput {
+            collector_id: "logs",
+            payload: Some(Box::new(payload) as Box<dyn std::any::Any + Send + Sync>),
+            error: None,
+        })
+    }
+
+    fn is_visible(&self, active_tab: &str) -> bool {
+        active_tab == "Logs" || active_tab == "Overview"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

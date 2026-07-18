@@ -330,4 +330,8 @@ impl crate::collectors::Collector for SystemdCollector {
             error,
         })
     }
+
+    fn is_visible(&self, active_tab: &str) -> bool {
+        active_tab == "Services" || active_tab == "Overview"
+    }
 }
