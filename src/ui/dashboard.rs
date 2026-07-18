@@ -11,19 +11,28 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
     let alerts = active_alerts(app, snapshot);
     let health_score = system_health_score(app, snapshot, alerts.len());
 
-    // Responsive: decide if we show sparklines based on height
-    let show_sparklines = area.height >= 25;
+    // Responsive: choose grid configuration based on width
+    let (num_rows, show_sparklines_allowed) = if area.width >= 120 {
+        (1, true)
+    } else if area.width >= 75 {
+        (2, area.height >= 30)
+    } else {
+        (3, area.height >= 36)
+    };
+
+    let cards_height = 6 * num_rows;
+    let show_sparklines = show_sparklines_allowed && area.height >= (cards_height + 16);
 
     let constraints = if show_sparklines {
         vec![
-            Constraint::Length(6), // Metric cards
-            Constraint::Length(8), // Sparklines
-            Constraint::Min(8),    // Details
+            Constraint::Length(cards_height), // Metric cards
+            Constraint::Length(8),            // Sparklines
+            Constraint::Min(8),               // Details
         ]
     } else {
         vec![
-            Constraint::Length(6), // Metric cards
-            Constraint::Min(10),   // Details (Skip sparklines)
+            Constraint::Length(cards_height), // Metric cards
+            Constraint::Min(10),              // Details (Skip sparklines)
         ]
     };
 
@@ -32,17 +41,55 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
         .constraints(constraints)
         .split(area);
 
-    let metrics = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage(17),
-            Constraint::Percentage(17),
-            Constraint::Percentage(16),
-            Constraint::Percentage(16),
-            Constraint::Percentage(17),
-            Constraint::Percentage(17),
-        ])
-        .split(sections[0]);
+    let metrics = if num_rows == 1 {
+        // Wide layout: 1 row, 6 columns
+        Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([
+                Constraint::Percentage(17),
+                Constraint::Percentage(17),
+                Constraint::Percentage(16),
+                Constraint::Percentage(16),
+                Constraint::Percentage(17),
+                Constraint::Percentage(17),
+            ])
+            .split(sections[0])
+            .to_vec()
+    } else if num_rows == 2 {
+        // Medium layout: 2 rows, 3 columns each
+        let rows = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(6), Constraint::Length(6)])
+            .split(sections[0]);
+        let r1 = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(33), Constraint::Percentage(34), Constraint::Percentage(33)])
+            .split(rows[0]);
+        let r2 = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(33), Constraint::Percentage(34), Constraint::Percentage(33)])
+            .split(rows[1]);
+        vec![r1[0], r1[1], r1[2], r2[0], r2[1], r2[2]]
+    } else {
+        // Narrow layout: 3 rows, 2 columns each
+        let rows = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(6), Constraint::Length(6), Constraint::Length(6)])
+            .split(sections[0]);
+        let r1 = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+            .split(rows[0]);
+        let r2 = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+            .split(rows[1]);
+        let r3 = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+            .split(rows[2]);
+        vec![r1[0], r1[1], r2[0], r2[1], r3[0], r3[1]]
+    };
 
     let mem_pct = collectors::percentage(snapshot.used_memory, snapshot.total_memory);
 

@@ -13,3 +13,4 @@ pub mod processes;
 pub mod services;
 pub mod settings;
 pub mod widgets;
+pub mod confirmation;

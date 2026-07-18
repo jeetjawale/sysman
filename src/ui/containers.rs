@@ -4,7 +4,7 @@ use crate::ui::widgets;
 use ratatui::{
     prelude::*,
     widgets::{
-        Cell, Paragraph, Row, Scrollbar, ScrollbarOrientation, ScrollbarState, Table, TableState,
+        Block, Borders, Cell, Paragraph, Row, Scrollbar, ScrollbarOrientation, ScrollbarState, Table, TableState,
     },
 };
 
@@ -47,6 +47,21 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
     );
     frame.render_widget(header, sections[0]);
 
+    let split_areas = if area.width >= 100 && !snapshot.containers.is_empty() {
+        Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(60), Constraint::Percentage(40)])
+            .split(sections[1])
+    } else {
+        Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(100), Constraint::Percentage(0)])
+            .split(sections[1])
+    };
+
+    let table_area = split_areas[0];
+    let inspector_area = split_areas[1];
+
     let mut state = TableState::default();
     state.select(Some(app.container_scroll));
 
@@ -55,9 +70,9 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
             app,
             snapshot,
             app.container_scroll,
-            widgets::visible_rows(sections[1], 4),
+            widgets::visible_rows(table_area, 4),
         ),
-        sections[1],
+        table_area,
         &mut state,
     );
 
@@ -66,8 +81,13 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
         .track_style(Style::default().fg(app.theme.border));
     let mut scrollbar_state = ScrollbarState::new(snapshot.containers.len())
         .position(app.container_scroll)
-        .viewport_content_length(widgets::visible_rows(sections[1], 4));
-    frame.render_stateful_widget(scrollbar, sections[1], &mut scrollbar_state);
+        .viewport_content_length(widgets::visible_rows(table_area, 4));
+    frame.render_stateful_widget(scrollbar, table_area, &mut scrollbar_state);
+
+    if inspector_area.width > 0 {
+        let index = app.container_scroll.min(snapshot.containers.len().saturating_sub(1));
+        draw_container_details(frame, inspector_area, app, &snapshot.containers[index]);
+    }
 }
 
 fn container_table<'a>(
@@ -177,4 +197,64 @@ fn draw_logs(frame: &mut Frame, area: Rect, app: &mut App) {
         .wrap(ratatui::widgets::Wrap { trim: false });
 
     frame.render_widget(p, area);
+}
+
+fn draw_container_details(frame: &mut Frame, area: Rect, app: &App, container: &crate::collectors::containers::ContainerRow) {
+    let block = Block::default()
+        .title(" Container Inspector ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(app.theme.brand));
+
+    let inner = area.inner(Margin { vertical: 1, horizontal: 2 });
+    frame.render_widget(block, area);
+
+    let details = vec![
+        Line::from(vec![
+            Span::styled("Name:   ", Style::default().fg(app.theme.text_secondary)),
+            Span::styled(&container.name, Style::default().fg(app.theme.brand).add_modifier(Modifier::BOLD)),
+        ]),
+        Line::from(vec![
+            Span::styled("ID:     ", Style::default().fg(app.theme.text_secondary)),
+            Span::raw(&container.id),
+        ]),
+        Line::from(vec![
+            Span::styled("Image:  ", Style::default().fg(app.theme.text_secondary)),
+            Span::raw(&container.image),
+        ]),
+        Line::from(vec![
+            Span::styled("Status: ", Style::default().fg(app.theme.text_secondary)),
+            Span::styled(
+                &container.status,
+                Style::default().fg(if container.status.contains("Up") {
+                    app.theme.status_good
+                } else {
+                    app.theme.status_error
+                }),
+            ),
+        ]),
+        Line::from(vec![
+            Span::styled("CPU:    ", Style::default().fg(app.theme.text_secondary)),
+            Span::raw(&container.cpu),
+        ]),
+        Line::from(vec![
+            Span::styled("Memory: ", Style::default().fg(app.theme.text_secondary)),
+            Span::raw(&container.memory),
+        ]),
+        Line::from(vec![
+            Span::styled("Net IO: ", Style::default().fg(app.theme.text_secondary)),
+            Span::raw(&container.net_io),
+        ]),
+        Line::from(vec![
+            Span::styled("Block:  ", Style::default().fg(app.theme.text_secondary)),
+            Span::raw(&container.block_io),
+        ]),
+        Line::from(vec![
+            Span::styled("PIDs:   ", Style::default().fg(app.theme.text_secondary)),
+            Span::raw(container.pids.to_string()),
+        ]),
+    ];
+
+    let paragraph = Paragraph::new(details)
+        .wrap(ratatui::widgets::Wrap { trim: true });
+    frame.render_widget(paragraph, inner);
 }

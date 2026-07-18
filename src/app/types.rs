@@ -185,6 +185,21 @@ pub(crate) struct OverlayState {
     pub network_tool_value: String,
     pub logs_regex_input: bool,
     pub logs_since_input: bool,
+    pub confirmation: Option<ConfirmationDialog>,
+}
+
+#[derive(Clone)]
+#[allow(dead_code)]
+pub(crate) enum ConfirmationAction {
+    KillProcess { pids: Vec<String>, name: String, force: bool },
+    KillConnection { local: String, remote: String },
+    StopService { services: Vec<String>, name: String },
+}
+
+#[derive(Clone)]
+pub(crate) struct ConfirmationDialog {
+    pub message: String,
+    pub action: ConfirmationAction,
 }
 
 pub(crate) struct BackgroundJobs {

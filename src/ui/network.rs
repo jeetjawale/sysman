@@ -103,10 +103,15 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
         .viewport_content_length(widgets::visible_rows(sections[1], 4));
     frame.render_stateful_widget(scrollbar, sections[1], &mut scrollbar_state);
 
-    let bottom = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(66), Constraint::Percentage(34)])
-        .split(sections[2]);
+    let (left_area, right_area) = if area.width >= 100 {
+        let bottom = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(66), Constraint::Percentage(34)])
+            .split(sections[2]);
+        (bottom[0], Some(bottom[1]))
+    } else {
+        (sections[2], None)
+    };
 
     let filtered_connections: Vec<&collectors::netstat::ConnectionRow> = app.view_model.network.filtered_connections.iter().collect();
     let mut conn_state = TableState::default();
@@ -116,9 +121,9 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
             app,
             &filtered_connections,
             app.connection_scroll,
-            widgets::visible_rows(bottom[0], 4),
+            widgets::visible_rows(left_area, 4),
         ),
-        bottom[0],
+        left_area,
         &mut conn_state,
     );
     let conn_scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
@@ -126,23 +131,25 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
         .track_style(Style::default().fg(app.theme.border));
     let mut conn_scrollbar_state = ScrollbarState::new(filtered_connections.len())
         .position(app.connection_scroll)
-        .viewport_content_length(widgets::visible_rows(bottom[0], 4));
-    frame.render_stateful_widget(conn_scrollbar, bottom[0], &mut conn_scrollbar_state);
+        .viewport_content_length(widgets::visible_rows(left_area, 4));
+    frame.render_stateful_widget(conn_scrollbar, left_area, &mut conn_scrollbar_state);
 
-    let sidebar = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(8),
-            Constraint::Length(8),
-            Constraint::Min(10),
-        ])
-        .split(bottom[1]);
-    frame.render_widget(
-        process_bandwidth_table(app, &snapshot.network_process_rows),
-        sidebar[0],
-    );
-    frame.render_widget(open_ports_panel(app, snapshot), sidebar[1]);
-    frame.render_widget(network_tools_panel(app, snapshot), sidebar[2]);
+    if let Some(r_area) = right_area {
+        let sidebar = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(8),
+                Constraint::Length(8),
+                Constraint::Min(10),
+            ])
+            .split(r_area);
+        frame.render_widget(
+            process_bandwidth_table(app, &snapshot.network_process_rows),
+            sidebar[0],
+        );
+        frame.render_widget(open_ports_panel(app, snapshot), sidebar[1]);
+        frame.render_widget(network_tools_panel(app, snapshot), sidebar[2]);
+    }
 }
 
 fn interface_table(app: &App, offset: usize, height: usize) -> Table<'static> {

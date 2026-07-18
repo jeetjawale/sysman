@@ -2,7 +2,7 @@ use crate::app::App;
 use crate::collectors::{self, RwLockExt};
 
 impl App {
-    pub(crate) async fn kill_selected_process(&mut self, force: bool) {
+    pub(crate) async fn confirm_kill_selected_process(&mut self, force: bool) {
         let targets: Vec<String> = {
             let snapshot = self.snapshot.read_recovered();
             if !self.selection.selected_pids.is_empty() {
@@ -19,12 +19,31 @@ impl App {
             return;
         }
 
+        let name = if targets.len() == 1 {
+            let snapshot = self.snapshot.read_recovered();
+            snapshot.processes.iter().find(|p| p.pid == targets[0]).map(|p| p.name.clone()).unwrap_or_else(|| targets[0].clone())
+        } else {
+            format!("{} processes", targets.len())
+        };
+
+        let action_name = if force { "SIGKILL (force)" } else { "SIGTERM" };
+        self.overlay.confirmation = Some(crate::app::ConfirmationDialog {
+            message: format!("Send {action_name} to {name}?"),
+            action: crate::app::ConfirmationAction::KillProcess {
+                pids: targets,
+                name,
+                force,
+            },
+        });
+    }
+
+    pub(crate) async fn kill_processes_confirmed(&mut self, pids: Vec<String>, force: bool) {
         let mut success_count = 0;
         let mut last_error = String::new();
         let signal = if force { "-KILL" } else { "-TERM" };
         let action = if force { "SIGKILL" } else { "SIGTERM" };
 
-        for pid in &targets {
+        for pid in &pids {
             match self.provider.run("kill", &[signal, pid]).await {
                 Ok(output) if output.success => success_count += 1,
                 Ok(output) => last_error = output.stderr.trim().to_string(),
@@ -32,14 +51,14 @@ impl App {
             }
         }
 
-        if success_count == targets.len() {
+        if success_count == pids.len() {
             self.status_line = format!("Sent {action} to {success_count} process(es)");
             self.selection.selected_pids.clear();
         } else {
             self.status_line = format!(
                 "Sent {action} to {}/{} process(es). Last error: {}",
                 success_count,
-                targets.len(),
+                pids.len(),
                 last_error
             );
         }
@@ -164,7 +183,7 @@ impl App {
         self.refresh().await;
     }
 
-    pub(crate) async fn kill_selected_connection(&mut self) {
+    pub(crate) async fn confirm_kill_selected_connection(&mut self) {
         let conn = {
             let snapshot = self.snapshot.read_recovered();
             self.selected_connection(&snapshot).cloned()
@@ -173,6 +192,26 @@ impl App {
             self.status_line = "No connection selected".into();
             return;
         };
+
+        self.overlay.confirmation = Some(crate::app::ConfirmationDialog {
+            message: format!("Terminate connection: {} -> {}?", conn.local, conn.remote),
+            action: crate::app::ConfirmationAction::KillConnection {
+                local: conn.local.clone(),
+                remote: conn.remote.clone(),
+            },
+        });
+    }
+
+    pub(crate) async fn kill_connection_confirmed(&mut self, _local: String, _remote: String) {
+        let conn = {
+            let snapshot = self.snapshot.read_recovered();
+            self.selected_connection(&snapshot).cloned()
+        };
+        let Some(conn) = conn else {
+            self.status_line = "No connection selected".into();
+            return;
+        };
+
         match collectors::netstat::kill_connection(self.provider.as_ref(), &conn).await {
             Ok(msg) => {
                 self.status_line = msg;
@@ -335,6 +374,70 @@ impl App {
                 "{action} OK for {}/{} service(s). Last error: {}",
                 success_count,
                 targets.len(),
+                last_error
+            );
+        }
+        self.refresh().await;
+    }
+
+    pub(crate) async fn confirm_stop_selected_service(&mut self) {
+        let targets: Vec<String> = {
+            let snapshot = self.snapshot.read_recovered();
+            if !self.selection.selected_services.is_empty() {
+                self.selection.selected_services.iter().cloned().collect()
+            } else if let Some(service) = self.selected_service_name(&snapshot) {
+                vec![service]
+            } else {
+                Vec::new()
+            }
+        };
+
+        if targets.is_empty() {
+            self.status_line = "No service selected".into();
+            return;
+        }
+
+        let name = if targets.len() == 1 {
+            targets[0].clone()
+        } else {
+            format!("{} services", targets.len())
+        };
+
+        self.overlay.confirmation = Some(crate::app::ConfirmationDialog {
+            message: format!("Stop service: {name}?"),
+            action: crate::app::ConfirmationAction::StopService {
+                services: targets,
+                name,
+            },
+        });
+    }
+
+    pub(crate) async fn stop_services_confirmed(&mut self, services: Vec<String>) {
+        if let Err(error) = collectors::systemd::ensure_linux_systemd() {
+            self.status_line = format!("{error}");
+            return;
+        }
+
+        let mut success_count = 0;
+        let mut last_error = String::new();
+
+        for service in &services {
+            match collectors::systemd::run_systemctl(self.provider.as_ref(), &["stop", service])
+                .await
+            {
+                Ok(_) => success_count += 1,
+                Err(error) => last_error = error.to_string(),
+            }
+        }
+
+        if success_count == services.len() {
+            self.status_line = format!("Stop OK for {success_count} service(s)");
+            self.selection.selected_services.clear();
+        } else {
+            self.status_line = format!(
+                "Stop OK for {}/{} service(s). Last error: {}",
+                success_count,
+                services.len(),
                 last_error
             );
         }

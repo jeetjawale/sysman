@@ -1,10 +1,35 @@
-use crate::app::{App, Tab};
+use crate::app::{App, Tab, ConfirmationAction};
 use crate::collectors::RwLockExt;
 use crossterm::event::{KeyCode, KeyEvent};
 
 impl App {
     /// Handle a key press. Returns `true` if the app should quit.
     pub(crate) async fn handle_key(&mut self, key: KeyEvent) -> bool {
+        if let Some(ref dialog) = self.overlay.confirmation {
+            match key.code {
+                KeyCode::Esc => {
+                    self.overlay.confirmation = None;
+                }
+                KeyCode::Enter => {
+                    let action = dialog.action.clone();
+                    self.overlay.confirmation = None;
+                    match action {
+                        ConfirmationAction::KillProcess { pids, name: _, force } => {
+                            self.kill_processes_confirmed(pids, force).await;
+                        }
+                        ConfirmationAction::KillConnection { local, remote } => {
+                            self.kill_connection_confirmed(local, remote).await;
+                        }
+                        ConfirmationAction::StopService { services, name: _ } => {
+                            self.stop_services_confirmed(services).await;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            return false;
+        }
+
         if self.overlay.logs_regex_input {
             match key.code {
                 KeyCode::Esc => {
@@ -392,9 +417,9 @@ impl App {
             // Process actions
             KeyCode::Char('k') => {
                 if self.active_tab == Tab::Processes {
-                    self.kill_selected_process(false).await;
+                    self.confirm_kill_selected_process(false).await;
                 } else if self.active_tab == Tab::Network {
-                    self.kill_selected_connection().await;
+                    self.confirm_kill_selected_connection().await;
                 } else {
                     self.scroll_up().await;
                 }
@@ -402,15 +427,15 @@ impl App {
             }
             KeyCode::Char('K') | KeyCode::Char('z') => {
                 if self.active_tab == Tab::Processes {
-                    self.kill_selected_process(true).await;
+                    self.confirm_kill_selected_process(true).await;
                 }
                 false
             }
             KeyCode::Char('x') => {
                 if self.active_tab == Tab::Processes {
-                    self.kill_selected_process(false).await;
+                    self.confirm_kill_selected_process(false).await;
                 } else if self.active_tab == Tab::Network {
-                    self.kill_selected_connection().await;
+                    self.confirm_kill_selected_connection().await;
                 }
                 false
             }
@@ -497,7 +522,7 @@ impl App {
                 if self.active_tab == Tab::Containers {
                     self.act_on_selected_container("stop").await;
                 } else if self.active_tab == Tab::Services {
-                    self.act_on_selected_service("stop").await;
+                    self.confirm_stop_selected_service().await;
                 }
                 false
             }
