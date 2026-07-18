@@ -1,6 +1,7 @@
 use crate::collectors::{self, ProcessRow};
 use crate::config::Config;
 use std::collections::{HashMap, VecDeque};
+use std::sync::mpsc::Receiver;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Tab {
@@ -110,18 +111,89 @@ pub(crate) enum DiskScanEvent {
     Failed(String),
 }
 
-pub(crate) enum NetworkToolsEvent {
-    Update(Vec<String>),
-    Complete {
-        output: Vec<String>,
-        status: String,
-    },
-}
-
 #[derive(Clone)]
 pub(crate) struct SettingsState {
     pub working_config: Config,
     pub selected_index: usize,
+}
+
+pub(crate) struct UiState {
+    pub active_tab: Tab,
+    pub process_scroll: usize,
+    pub container_scroll: usize,
+    pub network_scroll: usize,
+    pub connection_scroll: usize,
+    pub disk_scroll: usize,
+    pub service_scroll: usize,
+    pub logs_scroll: usize,
+    pub process_sort: crate::cli::ProcessSort,
+    pub process_view: ProcessViewMode,
+    pub process_tree_depth: usize,
+    pub process_filter: String,
+    pub logs_query: String,
+    pub logs_since_value: String,
+    pub logs_level_filter: LogLevelFilter,
+    pub logs_source_filter: LogSourceFilter,
+    pub logs_autoscroll: bool,
+    pub connection_state_filter: ConnectionStateFilter,
+    pub service_state_filter: crate::cli::ServiceState,
+    pub theme: crate::theme::Theme,
+    pub is_loading: bool,
+    pub container_view_logs: bool,
+    pub animation_frame: u32,
+    pub tab_transition: Option<(Tab, u32)>,
+    pub anim_manager: crate::animation::AnimationManager,
+    pub process_chart_labels: Vec<String>,
+    pub disk_chart_labels: Vec<String>,
+    pub dir_scan_rows: Vec<(String, u64)>,
+    pub dir_scan_target: Option<String>,
+    pub dir_scan_depth: usize,
+    pub large_file_rows: Vec<(String, u64)>,
+    pub interfaces: Vec<NetworkInterfaceView>,
+    pub error_spike: Option<String>,
+    pub error_count_history: VecDeque<u32>,
+    pub logs_journal: Vec<String>,
+    pub logs_syslog: Vec<String>,
+    pub logs_dmesg: Vec<String>,
+    pub process_open_files: Result<Vec<String>, String>,
+    pub process_open_ports: Vec<String>,
+    pub process_detail_error: Option<String>,
+    pub process_cmdline: Option<String>,
+    pub process_environ: Vec<String>,
+    pub process_maps: Vec<String>,
+    pub network_tool_output: Vec<String>,
+    pub container_logs: Vec<String>,
+    pub container_logs_error: Option<String>,
+}
+
+pub(crate) struct SelectionState {
+    pub selected_pids: std::collections::HashSet<String>,
+    pub selected_services: std::collections::HashSet<String>,
+    pub container_logs_id: Option<String>,
+    pub pending_g: bool,
+}
+
+pub(crate) struct OverlayState {
+    pub settings_open: bool,
+    pub settings_state: Option<SettingsState>,
+    pub renice_input: bool,
+    pub renice_value: String,
+    pub pin_input: bool,
+    pub pin_core_value: String,
+    pub filter_input: bool,
+    pub network_tool_input: bool,
+    pub network_tool_value: String,
+    pub logs_regex_input: bool,
+    pub logs_since_input: bool,
+}
+
+pub(crate) struct BackgroundJobs {
+    pub disk_scan_receiver: Option<Receiver<DiskScanEvent>>,
+    pub disk_scan_in_progress: bool,
+    pub disk_scan_progress: Option<String>,
+    pub disk_scan_started_at: Option<std::time::Instant>,
+    pub network_tool_receiver: Option<Receiver<Vec<String>>>,
+    pub network_tool_loading: bool,
 }
 
 pub(crate) const HISTORY_CAPACITY: usize = 60;

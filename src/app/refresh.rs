@@ -114,7 +114,7 @@ impl App {
                 .container_scroll
                 .min(snapshot.containers.len().saturating_sub(1));
             let id = snapshot.containers[index].id.clone();
-            self.container_logs_id = Some(id.clone());
+            self.selection.container_logs_id = Some(id.clone());
             id
         };
 
@@ -476,16 +476,25 @@ impl App {
         self.process_environ.clear();
         self.process_maps.clear();
 
-        let (pid, process_pid, snapshot_data) = {
+        let pid_res = {
             let snapshot = self.snapshot.read_recovered();
-            let Some(process) = self.selected_process(&snapshot) else {
+            if let Some(process) = self.selected_process(&snapshot) {
+                let pid_str = process.pid.clone();
+                match pid_str.parse::<u32>() {
+                    Ok(pid) => Ok((pid, pid_str)),
+                    Err(_) => Err("Unable to parse selected PID".to_string()),
+                }
+            } else {
                 return;
-            };
-            let Ok(pid) = process.pid.parse::<u32>() else {
-                self.process_detail_error = Some("Unable to parse selected PID".into());
+            }
+        };
+
+        let (pid, process_pid) = match pid_res {
+            Ok(val) => val,
+            Err(err) => {
+                self.process_detail_error = Some(err);
                 return;
-            };
-            (pid, process.pid.clone(), snapshot.clone())
+            }
         };
 
         match collectors::procs::collect_open_files(pid, 8) {
@@ -503,12 +512,15 @@ impl App {
         self.process_environ = details.environ;
         self.process_maps = details.maps;
 
-        if let Some(cpu_usage) = snapshot_data
-            .processes
-            .iter()
-            .find(|p| p.pid == process_pid)
-            .map(|p| p.cpu as u64)
-        {
+        let cpu_usage_opt = {
+            let snapshot = self.snapshot.read_recovered();
+            snapshot
+                .processes
+                .iter()
+                .find(|p| p.pid == process_pid)
+                .map(|p| p.cpu as u64)
+        };
+        if let Some(cpu_usage) = cpu_usage_opt {
             self.histories
                 .process_cpu
                 .entry(process_pid.clone())
@@ -523,26 +535,34 @@ impl App {
     }
 
     pub(crate) fn scan_selected_disk_dirs(&mut self) {
-        if self.disk_scan_in_progress {
+        if self.jobs.disk_scan_in_progress {
             self.status_line = "Disk scan already running".into();
             return;
         }
-        let snapshot = self.snapshot.read_recovered();
-        if snapshot.disks.is_empty() {
+        let mount_opt = {
+            let snapshot = self.snapshot.read_recovered();
+            if snapshot.disks.is_empty() {
+                None
+            } else {
+                let index = self.disk_scroll.min(snapshot.disks.len().saturating_sub(1));
+                Some(snapshot.disks[index].mount.clone())
+            }
+        };
+
+        let Some(mount) = mount_opt else {
             self.status_line = "No disk selected".into();
             return;
-        }
-        let index = self.disk_scroll.min(snapshot.disks.len().saturating_sub(1));
-        let mount = snapshot.disks[index].mount.clone();
+        };
+
         self.dir_scan_target = Some(mount.clone());
-        self.disk_scan_in_progress = true;
-        self.disk_scan_progress = Some("queued".into());
-        self.disk_scan_started_at = Some(Instant::now());
+        self.jobs.disk_scan_in_progress = true;
+        self.jobs.disk_scan_progress = Some("queued".into());
+        self.jobs.disk_scan_started_at = Some(Instant::now());
 
         let depth = self.dir_scan_depth;
         let provider = Arc::clone(&self.provider);
         let (sender, receiver) = std::sync::mpsc::channel::<DiskScanEvent>();
-        self.disk_scan_receiver = Some(receiver);
+        self.jobs.disk_scan_receiver = Some(receiver);
         self.status_line = format!("Starting async disk scan for {mount} (depth {depth})");
         tokio::spawn(async move {
             let _ = sender.send(DiskScanEvent::Progress("scanning directories".into()));
@@ -580,12 +600,12 @@ impl App {
     }
 
     pub(crate) fn poll_background_jobs(&mut self) {
-        if let Some(receiver) = self.disk_scan_receiver.take() {
+        if let Some(receiver) = self.jobs.disk_scan_receiver.take() {
             let mut keep_receiver = true;
             loop {
                 match receiver.try_recv() {
                     Ok(DiskScanEvent::Progress(progress)) => {
-                        self.disk_scan_progress = Some(progress);
+                        self.jobs.disk_scan_progress = Some(progress);
                     }
                     Ok(DiskScanEvent::Complete {
                         mount,
@@ -595,9 +615,9 @@ impl App {
                         self.dir_scan_target = Some(mount.clone());
                         self.dir_scan_rows = dir_rows;
                         self.large_file_rows = large_rows;
-                        self.disk_scan_in_progress = false;
-                        self.disk_scan_progress = None;
-                        self.disk_scan_started_at = None;
+                        self.jobs.disk_scan_in_progress = false;
+                        self.jobs.disk_scan_progress = None;
+                        self.jobs.disk_scan_started_at = None;
                         self.status_line = format!(
                             "Disk scan complete for {mount} (depth {}, {} dirs, {} files)",
                             self.dir_scan_depth,
@@ -607,17 +627,17 @@ impl App {
                         keep_receiver = false;
                     }
                     Ok(DiskScanEvent::Failed(error)) => {
-                        self.disk_scan_in_progress = false;
-                        self.disk_scan_progress = None;
-                        self.disk_scan_started_at = None;
+                        self.jobs.disk_scan_in_progress = false;
+                        self.jobs.disk_scan_progress = None;
+                        self.jobs.disk_scan_started_at = None;
                         self.status_line = error;
                         keep_receiver = false;
                     }
                     Err(mpsc::TryRecvError::Empty) => break,
                     Err(mpsc::TryRecvError::Disconnected) => {
-                        self.disk_scan_in_progress = false;
-                        self.disk_scan_progress = None;
-                        self.disk_scan_started_at = None;
+                        self.jobs.disk_scan_in_progress = false;
+                        self.jobs.disk_scan_progress = None;
+                        self.jobs.disk_scan_started_at = None;
                         self.status_line = "Disk scan worker disconnected".into();
                         keep_receiver = false;
                         break;
@@ -625,22 +645,22 @@ impl App {
                 }
             }
             if keep_receiver {
-                self.disk_scan_receiver = Some(receiver);
+                self.jobs.disk_scan_receiver = Some(receiver);
             }
         }
 
-        if let Some(receiver) = self.network_tool_receiver.take() {
+        if let Some(receiver) = self.jobs.network_tool_receiver.take() {
             match receiver.try_recv() {
                 Ok(output) => {
                     self.network_tool_output = output;
-                    self.network_tool_loading = false;
+                    self.jobs.network_tool_loading = false;
                     self.status_line = "Network diagnostics complete".into();
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
-                    self.network_tool_receiver = Some(receiver);
+                    self.jobs.network_tool_receiver = Some(receiver);
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.network_tool_loading = false;
+                    self.jobs.network_tool_loading = false;
                     self.status_line = "Network tools worker disconnected".into();
                 }
             }

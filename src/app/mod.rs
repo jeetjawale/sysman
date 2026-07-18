@@ -1,6 +1,6 @@
 use crate::animation::AnimationManager;
 use crate::collectors::{RealProvider, RwLockExt, Snapshot, provider::CommandProvider};
-use crate::theme::{Theme, default_theme, parse_color};
+use crate::theme::{default_theme, parse_color};
 use crate::ui;
 use anyhow::Result;
 use crossterm::{
@@ -14,7 +14,6 @@ use ratatui::{
 };
 use std::collections::{HashMap, VecDeque};
 use std::io;
-use std::sync::mpsc::Receiver;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use sysinfo::Networks;
@@ -70,16 +69,25 @@ async fn run_app(
 
         if should_redraw {
             {
+                let process_sort = app.process_sort;
+                let process_filter = app.process_filter.clone();
+                let process_view = app.process_view;
+                let process_tree_depth = app.process_tree_depth;
+                let connection_state_filter = app.connection_state_filter;
+                let logs_query = app.logs_query.clone();
+                let logs_level_filter = app.logs_level_filter;
+                let refresh_count = app.refresh_count;
+
                 let snapshot = app.snapshot.read_recovered();
                 app.view_model.update(
-                    app.process_sort,
-                    &app.process_filter,
-                    app.process_view,
-                    app.process_tree_depth,
-                    app.connection_state_filter,
-                    &app.logs_query,
-                    app.logs_level_filter,
-                    app.refresh_count,
+                    process_sort,
+                    &process_filter,
+                    process_view,
+                    process_tree_depth,
+                    connection_state_filter,
+                    &logs_query,
+                    logs_level_filter,
+                    refresh_count,
                     &snapshot,
                 );
             }
@@ -126,7 +134,11 @@ async fn run_app(
 // ---------------------------------------------------------------------------
 
 pub(crate) struct App {
-    pub active_tab: Tab,
+    pub(crate) ui: UiState,
+    pub(crate) selection: SelectionState,
+    pub(crate) overlay: OverlayState,
+    pub(crate) jobs: BackgroundJobs,
+
     pub snapshot: Arc<RwLock<Snapshot>>,
     pub refresh_count: u64,
     pub service_error: Option<String>,
@@ -137,74 +149,9 @@ pub(crate) struct App {
     pub status_line: String,
     pub last_refresh: Instant,
     pub last_tick: Instant,
-    pub process_scroll: usize,
-    pub container_scroll: usize,
-    pub network_scroll: usize,
-    pub connection_scroll: usize,
-    pub disk_scroll: usize,
-    pub service_scroll: usize,
-    pub logs_scroll: usize,
-    pub process_sort: crate::cli::ProcessSort,
-    pub process_view: ProcessViewMode,
-    pub process_tree_depth: usize,
-    pub process_filter: String,
-    pub filter_input: bool,
-    pub renice_input: bool,
-    pub renice_value: String,
-    pub pin_input: bool,
-    pub pin_core_value: String,
-    pub network_tool_input: bool,
-    pub network_tool_value: String,
-    pub logs_regex_input: bool,
-    pub logs_query: String,
-    pub logs_since_input: bool,
-    pub logs_since_value: String,
-    pub logs_level_filter: LogLevelFilter,
-    pub logs_source_filter: LogSourceFilter,
-    pub logs_autoscroll: bool,
-    pub connection_state_filter: ConnectionStateFilter,
-    pub service_state_filter: crate::cli::ServiceState,
-    pub pending_g: bool,
-    pub theme: Theme,
     pub histories: HistoryStore,
     pub networks: Networks,
-    pub interfaces: Vec<NetworkInterfaceView>,
-    pub dir_scan_rows: Vec<(String, u64)>,
-    pub dir_scan_target: Option<String>,
-    pub dir_scan_depth: usize,
-    pub large_file_rows: Vec<(String, u64)>,
-    pub disk_scan_in_progress: bool,
-    pub disk_scan_progress: Option<String>,
-    pub disk_scan_started_at: Option<Instant>,
-    pub logs_journal: Vec<String>,
-    pub logs_syslog: Vec<String>,
-    pub logs_dmesg: Vec<String>,
-    /// Pre-computed spike message shown in the logs UI header.
-    pub error_spike: Option<String>,
-    /// Rolling per-refresh error counts (one entry per second tick, capacity 60).
-    pub error_count_history: VecDeque<u32>,
-    pub process_open_files: Result<Vec<String>, String>,
-    pub process_open_ports: Vec<String>,
-    pub process_detail_error: Option<String>,
-    pub process_cmdline: Option<String>,
-    pub process_environ: Vec<String>,
-    pub process_maps: Vec<String>,
-    pub network_tool_output: Vec<String>,
-    pub container_view_logs: bool,
-    pub container_logs: Vec<String>,
-    pub container_logs_error: Option<String>,
-    pub container_logs_id: Option<String>,
-    pub animation_frame: u32,
-    pub is_loading: bool,
-    pub anim_manager: AnimationManager,
-    pub tab_transition: Option<(Tab, u32)>, // (from_tab, start_frame)
-    pub settings_open: bool,
-    pub(crate) settings_state: Option<SettingsState>,
-    pub(crate) sys: sysinfo::System,
-    // Cache for BarChart labels to avoid Box::leak
-    pub process_chart_labels: Vec<String>,
-
-    pub disk_chart_labels: Vec<String>,
+    pub sys: sysinfo::System,
     pub context_switch_rate: Option<u64>,
     pub throttle_events_delta: Option<u64>,
     pub memory_page_fault_rate: Option<u64>,
@@ -216,9 +163,6 @@ pub(crate) struct App {
     pub(crate) last_major_faults: Option<u64>,
     pub(crate) process_memory_baseline: HashMap<String, u64>,
     pub(crate) process_growth_streaks: HashMap<String, u8>,
-    pub(crate) disk_scan_receiver: Option<Receiver<DiskScanEvent>>,
-    pub(crate) network_tool_receiver: Option<Receiver<Vec<String>>>,
-    pub(crate) network_tool_loading: bool,
     pub(crate) view_model: crate::view::ViewModel,
     pub(crate) config: crate::config::Config,
     pub(crate) refresh_interval: Duration,
@@ -229,8 +173,21 @@ pub(crate) struct App {
         Option<tokio::sync::mpsc::UnboundedSender<crate::collectors::scheduler::ConfigCommand>>,
     pub provider: Arc<dyn CommandProvider>,
     pub shutdown_token: tokio_util::sync::CancellationToken,
-    pub selected_pids: std::collections::HashSet<String>,
-    pub selected_services: std::collections::HashSet<String>,
+}
+
+use std::ops::{Deref, DerefMut};
+
+impl Deref for App {
+    type Target = UiState;
+    fn deref(&self) -> &Self::Target {
+        &self.ui
+    }
+}
+
+impl DerefMut for App {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.ui
+    }
 }
 
 impl App {
@@ -269,7 +226,82 @@ impl App {
         });
 
         Self {
-            active_tab: Tab::Overview,
+            ui: UiState {
+                active_tab: Tab::Overview,
+                process_scroll: 0,
+                container_scroll: 0,
+                network_scroll: 0,
+                connection_scroll: 0,
+                disk_scroll: 0,
+                service_scroll: 0,
+                logs_scroll: 0,
+                process_sort: crate::cli::ProcessSort::Cpu,
+                process_view: ProcessViewMode::Flat,
+                process_tree_depth: usize::MAX,
+                process_filter: String::new(),
+                logs_query: String::new(),
+                logs_since_value: String::new(),
+                logs_level_filter: LogLevelFilter::All,
+                logs_source_filter: LogSourceFilter::All,
+                logs_autoscroll: true,
+                connection_state_filter: ConnectionStateFilter::All,
+                service_state_filter: crate::cli::ServiceState::Running,
+                theme: theme.clone(),
+                is_loading: true,
+                container_view_logs: false,
+                animation_frame: 0,
+                tab_transition: None,
+                anim_manager: AnimationManager::new(),
+                process_chart_labels: Vec::new(),
+                disk_chart_labels: Vec::new(),
+                dir_scan_rows: Vec::new(),
+                dir_scan_target: None,
+                dir_scan_depth: 2,
+                large_file_rows: Vec::new(),
+                interfaces: Vec::new(),
+                error_spike: None,
+                error_count_history: VecDeque::new(),
+                logs_journal: Vec::new(),
+                logs_syslog: Vec::new(),
+                logs_dmesg: Vec::new(),
+                process_open_files: Ok(Vec::new()),
+                process_open_ports: Vec::new(),
+                process_detail_error: None,
+                process_cmdline: None,
+                process_environ: Vec::new(),
+                process_maps: Vec::new(),
+                network_tool_output: Vec::new(),
+                container_logs: Vec::new(),
+                container_logs_error: None,
+            },
+            selection: SelectionState {
+                selected_pids: std::collections::HashSet::new(),
+                selected_services: std::collections::HashSet::new(),
+                container_logs_id: None,
+                pending_g: false,
+            },
+            overlay: OverlayState {
+                settings_open: false,
+                settings_state: None,
+                renice_input: false,
+                renice_value: String::new(),
+                pin_input: false,
+                pin_core_value: String::new(),
+                filter_input: false,
+                network_tool_input: false,
+                network_tool_value: String::new(),
+                logs_regex_input: false,
+                logs_since_input: false,
+            },
+            jobs: BackgroundJobs {
+                disk_scan_receiver: None,
+                disk_scan_in_progress: false,
+                disk_scan_progress: None,
+                disk_scan_started_at: None,
+                network_tool_receiver: None,
+                network_tool_loading: false,
+            },
+
             snapshot,
             refresh_count: 0,
             service_error: None,
@@ -280,63 +312,9 @@ impl App {
             status_line: "Loading system snapshot...".into(),
             last_refresh: Instant::now() - refresh_interval,
             last_tick: Instant::now(),
-            process_scroll: 0,
-            container_scroll: 0,
-            network_scroll: 0,
-            connection_scroll: 0,
-            disk_scroll: 0,
-            service_scroll: 0,
-            logs_scroll: 0,
-            process_sort: crate::cli::ProcessSort::Cpu,
-            process_view: ProcessViewMode::Flat,
-            process_tree_depth: usize::MAX,
-            process_filter: String::new(),
-            filter_input: false,
-            renice_input: false,
-            renice_value: String::new(),
-            pin_input: false,
-            pin_core_value: String::new(),
-            network_tool_input: false,
-            network_tool_value: String::new(),
-            logs_regex_input: false,
-            logs_query: String::new(),
-            logs_since_input: false,
-            logs_since_value: String::new(),
-            logs_level_filter: LogLevelFilter::All,
-            logs_source_filter: LogSourceFilter::All,
-            logs_autoscroll: true,
-            connection_state_filter: ConnectionStateFilter::All,
-            service_state_filter: crate::cli::ServiceState::Running,
-            pending_g: false,
             histories: HistoryStore::default(),
             networks: Networks::new_with_refreshed_list(),
-            interfaces: Vec::new(),
-            dir_scan_rows: Vec::new(),
-            dir_scan_target: None,
-            dir_scan_depth: 2,
-            large_file_rows: Vec::new(),
-            disk_scan_in_progress: false,
-            disk_scan_progress: None,
-            disk_scan_started_at: None,
-            logs_journal: Vec::new(),
-            logs_syslog: Vec::new(),
-            logs_dmesg: Vec::new(),
-            error_spike: None,
-            error_count_history: VecDeque::new(),
-            process_open_files: Ok(Vec::new()),
-            process_open_ports: Vec::new(),
-            process_detail_error: None,
-            process_cmdline: None,
-            process_environ: Vec::new(),
-            process_maps: Vec::new(),
-            network_tool_output: Vec::new(),
-            animation_frame: 0,
-            is_loading: true,
-            anim_manager: AnimationManager::new(),
-            tab_transition: None,
             sys,
-            process_chart_labels: Vec::new(),
-            disk_chart_labels: Vec::new(),
             context_switch_rate: None,
             throttle_events_delta: None,
             memory_page_fault_rate: None,
@@ -348,26 +326,14 @@ impl App {
             last_major_faults: None,
             process_memory_baseline: HashMap::new(),
             process_growth_streaks: HashMap::new(),
-            disk_scan_receiver: None,
-            network_tool_receiver: None,
-            network_tool_loading: false,
-            container_view_logs: false,
-            container_logs: Vec::new(),
-            container_logs_error: None,
-            container_logs_id: None,
-            settings_open: false,
-            settings_state: None,
             view_model: crate::view::ViewModel::new(),
             config,
             refresh_interval,
-            theme,
             collector_errors: std::collections::HashMap::new(),
             scheduler_rx: Some(rx),
             scheduler_tx: Some(tx),
             provider,
             shutdown_token,
-            selected_pids: std::collections::HashSet::new(),
-            selected_services: std::collections::HashSet::new(),
         }
     }
 
@@ -406,7 +372,7 @@ impl App {
 
         ui::footer::draw(frame, footer_area, self);
 
-        if self.settings_open {
+        if self.overlay.settings_open {
             ui::settings::draw(frame, area, self);
         }
     }

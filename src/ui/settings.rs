@@ -5,7 +5,7 @@ use ratatui::{
 };
 
 pub fn draw(frame: &mut Frame, _area: Rect, app: &mut App) {
-    let Some(settings_state) = &app.settings_state else {
+    let Some(settings_state) = &app.overlay.settings_state else {
         return;
     };
 

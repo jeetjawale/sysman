@@ -235,14 +235,15 @@ fn disk_guidance(app: &App) -> List<'_> {
         )),
         ListItem::new(""),
     ];
-    if app.disk_scan_in_progress {
+    if app.jobs.disk_scan_in_progress {
         let elapsed = app
+            .jobs
             .disk_scan_started_at
             .map(|started| started.elapsed().as_secs())
             .unwrap_or(0);
         items.push(ListItem::new(format!(
             "Scan running: {} ({}s)",
-            app.disk_scan_progress.as_deref().unwrap_or("working"),
+            app.jobs.disk_scan_progress.as_deref().unwrap_or("working"),
             elapsed
         )));
         items.push(ListItem::new("Please wait for async worker"));

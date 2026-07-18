@@ -110,7 +110,7 @@ fn service_table<'a>(
             } else {
                 app.theme.status_warn
             };
-            let is_selected = app.selected_services.contains(&service.name);
+            let is_selected = app.selection.selected_services.contains(&service.name);
             let row_style = if is_selected {
                 Style::default().bg(app.theme.selection_bg)
             } else if idx % 2 == 0 {

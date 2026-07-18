@@ -10,17 +10,17 @@ use ratatui::{
 };
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
-    let view_rows: Vec<ProcessViewRow> = app.view_model.processes.flat_rows.iter().zip(&app.view_model.processes.flat_depths)
-        .map(|(p, &d)| ProcessViewRow { process: p, depth: d })
-        .collect();
-
     // Rebuild process label cache early to avoid Box::leak
-    let names: Vec<String> = view_rows.iter()
+    let names: Vec<String> = app.view_model.processes.flat_rows.iter()
         .take(5)
-        .map(|row| collectors::truncate(&row.process.name, 10))
+        .map(|row| collectors::truncate(&row.name, 10))
         .collect();
     app.process_chart_labels.clear();
     app.process_chart_labels.extend(names);
+
+    let view_rows: Vec<ProcessViewRow> = app.view_model.processes.flat_rows.iter().zip(&app.view_model.processes.flat_depths)
+        .map(|(p, &d)| ProcessViewRow { process: p, depth: d })
+        .collect();
 
     // Responsive: decide layout based on terminal size
     let show_sidebar = area.width >= 110;
@@ -188,7 +188,7 @@ fn process_table<'a>(
         let cpu_color = widgets::status_color(&app.theme, process.cpu as f64);
         let mem_pct = (process.memory as f64 / (1024.0 * 1024.0 * 1024.0)).min(100.0);
         let mem_color = widgets::status_color(&app.theme, mem_pct);
-        let is_selected = app.selected_pids.contains(&process.pid);
+        let is_selected = app.selection.selected_pids.contains(&process.pid);
 
         let row_style = if process.suspicious.is_some() {
             Style::default().bg(app.theme.highlight_bg)

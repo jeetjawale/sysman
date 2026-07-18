@@ -5,14 +5,14 @@ use crossterm::event::{KeyCode, KeyEvent};
 impl App {
     /// Handle a key press. Returns `true` if the app should quit.
     pub(crate) async fn handle_key(&mut self, key: KeyEvent) -> bool {
-        if self.logs_regex_input {
+        if self.overlay.logs_regex_input {
             match key.code {
                 KeyCode::Esc => {
-                    self.logs_regex_input = false;
+                    self.overlay.logs_regex_input = false;
                     self.logs_query.clear();
                 }
                 KeyCode::Enter => {
-                    self.logs_regex_input = false;
+                    self.overlay.logs_regex_input = false;
                 }
                 KeyCode::Backspace => {
                     self.logs_query.pop();
@@ -23,14 +23,14 @@ impl App {
             return false;
         }
 
-        if self.logs_since_input {
+        if self.overlay.logs_since_input {
             match key.code {
                 KeyCode::Esc => {
-                    self.logs_since_input = false;
+                    self.overlay.logs_since_input = false;
                     self.logs_since_value.clear();
                 }
                 KeyCode::Enter => {
-                    self.logs_since_input = false;
+                    self.overlay.logs_since_input = false;
                     self.refresh().await;
                 }
                 KeyCode::Backspace => {
@@ -42,68 +42,68 @@ impl App {
             return false;
         }
 
-        if self.network_tool_input {
+        if self.overlay.network_tool_input {
             match key.code {
                 KeyCode::Esc => {
-                    self.network_tool_input = false;
-                    self.network_tool_value.clear();
+                    self.overlay.network_tool_input = false;
+                    self.overlay.network_tool_value.clear();
                 }
                 KeyCode::Enter => {
-                    self.network_tool_input = false;
+                    self.overlay.network_tool_input = false;
                     self.run_network_tools().await;
-                    self.network_tool_value.clear();
+                    self.overlay.network_tool_value.clear();
                 }
                 KeyCode::Backspace => {
-                    self.network_tool_value.pop();
+                    self.overlay.network_tool_value.pop();
                 }
-                KeyCode::Char(ch) => self.network_tool_value.push(ch),
+                KeyCode::Char(ch) => self.overlay.network_tool_value.push(ch),
                 _ => {}
             }
             return false;
         }
 
-        if self.pin_input {
+        if self.overlay.pin_input {
             match key.code {
                 KeyCode::Esc => {
-                    self.pin_input = false;
-                    self.pin_core_value.clear();
+                    self.overlay.pin_input = false;
+                    self.overlay.pin_core_value.clear();
                 }
                 KeyCode::Enter => {
-                    self.pin_input = false;
+                    self.overlay.pin_input = false;
                     self.apply_pin_selected().await;
-                    self.pin_core_value.clear();
+                    self.overlay.pin_core_value.clear();
                 }
                 KeyCode::Backspace => {
-                    self.pin_core_value.pop();
+                    self.overlay.pin_core_value.pop();
                 }
                 KeyCode::Char(ch) if ch.is_ascii_digit() => {
-                    self.pin_core_value.push(ch);
+                    self.overlay.pin_core_value.push(ch);
                 }
                 _ => {}
             }
             return false;
         }
 
-        if self.renice_input {
+        if self.overlay.renice_input {
             match key.code {
                 KeyCode::Esc => {
-                    self.renice_input = false;
-                    self.renice_value.clear();
+                    self.overlay.renice_input = false;
+                    self.overlay.renice_value.clear();
                 }
                 KeyCode::Enter => {
-                    self.renice_input = false;
+                    self.overlay.renice_input = false;
                     self.apply_renice_selected().await;
-                    self.renice_value.clear();
+                    self.overlay.renice_value.clear();
                 }
                 KeyCode::Backspace => {
-                    self.renice_value.pop();
+                    self.overlay.renice_value.pop();
                 }
                 KeyCode::Char(ch) if ch.is_ascii_digit() || ch == '-' => {
-                    if ch == '-' && !self.renice_value.is_empty() {
+                    if ch == '-' && !self.overlay.renice_value.is_empty() {
                         return false;
                     }
-                    if ch != '-' || !self.renice_value.starts_with('-') {
-                        self.renice_value.push(ch);
+                    if ch != '-' || !self.overlay.renice_value.starts_with('-') {
+                        self.overlay.renice_value.push(ch);
                     }
                 }
                 _ => {}
@@ -112,10 +112,10 @@ impl App {
         }
 
         // Filter input mode: capture text for the process filter
-        if self.filter_input {
+        if self.overlay.filter_input {
             match key.code {
-                KeyCode::Esc => self.filter_input = false,
-                KeyCode::Enter => self.filter_input = false,
+                KeyCode::Esc => self.overlay.filter_input = false,
+                KeyCode::Enter => self.overlay.filter_input = false,
                 KeyCode::Backspace => {
                     self.process_filter.pop();
                 }
@@ -125,12 +125,12 @@ impl App {
             return false;
         }
 
-        if self.settings_open {
-            if let Some(ref mut state) = self.settings_state {
+        if self.overlay.settings_open {
+            if let Some(ref mut state) = self.overlay.settings_state {
                 match key.code {
                     KeyCode::Esc => {
-                        self.settings_open = false;
-                        self.settings_state = None;
+                        self.overlay.settings_open = false;
+                        self.overlay.settings_state = None;
                     }
                     KeyCode::Enter => {
                         self.apply_settings();
@@ -303,15 +303,15 @@ impl App {
             // Filter
             KeyCode::Char('/') => {
                 if self.active_tab == Tab::Processes {
-                    self.pin_input = false;
-                    self.renice_input = false;
-                    self.filter_input = true;
+                    self.overlay.pin_input = false;
+                    self.overlay.renice_input = false;
+                    self.overlay.filter_input = true;
                 } else if self.active_tab == Tab::Logs {
-                    self.filter_input = false;
-                    self.renice_input = false;
-                    self.pin_input = false;
-                    self.network_tool_input = false;
-                    self.logs_regex_input = true;
+                    self.overlay.filter_input = false;
+                    self.overlay.renice_input = false;
+                    self.overlay.pin_input = false;
+                    self.overlay.network_tool_input = false;
+                    self.overlay.logs_regex_input = true;
                 }
                 false
             }
@@ -320,12 +320,12 @@ impl App {
                     self.container_view_logs = false;
                 } else if self.active_tab == Tab::Processes {
                     self.process_filter.clear();
-                    self.selected_pids.clear();
+                    self.selection.selected_pids.clear();
                 } else if self.active_tab == Tab::Logs {
                     self.logs_query.clear();
                     self.logs_since_value.clear();
                 } else if self.active_tab == Tab::Services {
-                    self.selected_services.clear();
+                    self.selection.selected_services.clear();
                 }
                 false
             }
@@ -338,8 +338,8 @@ impl App {
                 } else if self.active_tab == Tab::Services {
                     self.cycle_service_state_filter().await;
                 } else {
-                    self.settings_open = true;
-                    self.settings_state = Some(crate::app::SettingsState {
+                    self.overlay.settings_open = true;
+                    self.overlay.settings_state = Some(crate::app::SettingsState {
                         working_config: self.config.clone(),
                         selected_index: 0,
                     });
@@ -357,20 +357,20 @@ impl App {
                     let snapshot = self.snapshot.read_recovered();
                     if let Some(process) = self.selected_process(&snapshot) {
                         let pid = process.pid.clone();
-                        if self.selected_pids.contains(&pid) {
-                            self.selected_pids.remove(&pid);
+                        if self.selection.selected_pids.contains(&pid) {
+                            self.selection.selected_pids.remove(&pid);
                         } else {
-                            self.selected_pids.insert(pid);
+                            self.selection.selected_pids.insert(pid);
                         }
                     }
                 } else if self.active_tab == Tab::Services {
                     let snapshot = self.snapshot.read_recovered();
                     if let Some(name) = self.selected_service_name(&snapshot) {
                         let name = name.clone();
-                        if self.selected_services.contains(&name) {
-                            self.selected_services.remove(&name);
+                        if self.selection.selected_services.contains(&name) {
+                            self.selection.selected_services.remove(&name);
                         } else {
-                            self.selected_services.insert(name);
+                            self.selection.selected_services.insert(name);
                         }
                     }
                 }
@@ -416,10 +416,10 @@ impl App {
             }
             KeyCode::Char('r') => {
                 if self.active_tab == Tab::Processes {
-                    self.pin_input = false;
-                    self.filter_input = false;
-                    self.renice_input = true;
-                    self.renice_value.clear();
+                    self.overlay.pin_input = false;
+                    self.overlay.filter_input = false;
+                    self.overlay.renice_input = true;
+                    self.overlay.renice_value.clear();
                 } else {
                     self.refresh().await;
                 }
@@ -431,10 +431,10 @@ impl App {
             }
             KeyCode::Char('n') => {
                 if self.active_tab == Tab::Processes {
-                    self.filter_input = false;
-                    self.pin_input = false;
-                    self.renice_input = true;
-                    self.renice_value.clear();
+                    self.overlay.filter_input = false;
+                    self.overlay.pin_input = false;
+                    self.overlay.renice_input = true;
+                    self.overlay.renice_value.clear();
                 } else if self.active_tab == Tab::Logs {
                     self.navigate_logs_match(true);
                 }
@@ -448,10 +448,10 @@ impl App {
             }
             KeyCode::Char('a') => {
                 if self.active_tab == Tab::Processes {
-                    self.filter_input = false;
-                    self.renice_input = false;
-                    self.pin_input = true;
-                    self.pin_core_value.clear();
+                    self.overlay.filter_input = false;
+                    self.overlay.renice_input = false;
+                    self.overlay.pin_input = true;
+                    self.overlay.pin_core_value.clear();
                 } else if self.active_tab == Tab::Logs {
                     self.toggle_logs_autoscroll();
                 }
@@ -522,18 +522,18 @@ impl App {
             }
             KeyCode::Char('t') => {
                 if self.active_tab == Tab::Network {
-                    self.filter_input = false;
-                    self.renice_input = false;
-                    self.pin_input = false;
-                    self.network_tool_input = true;
-                    self.network_tool_value.clear();
+                    self.overlay.filter_input = false;
+                    self.overlay.renice_input = false;
+                    self.overlay.pin_input = false;
+                    self.overlay.network_tool_input = true;
+                    self.overlay.network_tool_value.clear();
                 } else if self.active_tab == Tab::Logs {
-                    self.filter_input = false;
-                    self.renice_input = false;
-                    self.pin_input = false;
-                    self.network_tool_input = false;
-                    self.logs_regex_input = false;
-                    self.logs_since_input = true;
+                    self.overlay.filter_input = false;
+                    self.overlay.renice_input = false;
+                    self.overlay.pin_input = false;
+                    self.overlay.network_tool_input = false;
+                    self.overlay.logs_regex_input = false;
+                    self.overlay.logs_since_input = true;
                 }
                 false
             }
@@ -565,17 +565,17 @@ impl App {
 
             // Vim-style jump
             KeyCode::Char('g') => {
-                if self.pending_g {
+                if self.selection.pending_g {
                     self.scroll_top().await;
-                    self.pending_g = false;
+                    self.selection.pending_g = false;
                 } else {
-                    self.pending_g = true;
+                    self.selection.pending_g = true;
                 }
                 false
             }
             KeyCode::Char('G') => {
                 self.scroll_bottom().await;
-                self.pending_g = false;
+                self.selection.pending_g = false;
                 false
             }
 
@@ -584,7 +584,7 @@ impl App {
 
         // Reset pending 'g' key if any other key is pressed
         if !matches!(key.code, KeyCode::Char('g')) {
-            self.pending_g = false;
+            self.selection.pending_g = false;
         }
 
         quit

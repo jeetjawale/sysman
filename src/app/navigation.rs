@@ -39,15 +39,15 @@ impl App {
         let found_index;
         let rows_len;
 
+        if increase {
+            self.process_tree_depth = self.process_tree_depth.saturating_add(1);
+        } else {
+            self.process_tree_depth = self.process_tree_depth.saturating_sub(1);
+        }
+
         {
             let snapshot = self.snapshot.read_recovered();
             selected_pid = self.selected_process(&snapshot).map(|p| p.pid.clone());
-
-            if increase {
-                self.process_tree_depth = self.process_tree_depth.saturating_add(1);
-            } else {
-                self.process_tree_depth = self.process_tree_depth.saturating_sub(1);
-            }
 
             let rows = self.process_view_rows(&snapshot);
             rows_len = rows.len();
@@ -254,28 +254,20 @@ impl App {
                 self.refresh_selected_process_details().await;
             }
             Tab::Containers => {
-                self.container_scroll = self
-                    .snapshot
-                    .read_recovered()
-                    .containers
-                    .len()
-                    .saturating_sub(1);
+                let len = self.snapshot.read_recovered().containers.len();
+                self.container_scroll = len.saturating_sub(1);
             }
             Tab::Network => {
-                let snapshot = self.snapshot.read_recovered();
-                self.connection_scroll =
-                    self.filtered_connections(&snapshot).len().saturating_sub(1);
+                let len = self.view_model.network.filtered_connections.len();
+                self.connection_scroll = len.saturating_sub(1);
             }
             Tab::Disk => {
-                self.disk_scroll = self.snapshot.read_recovered().disks.len().saturating_sub(1);
+                let len = self.snapshot.read_recovered().disks.len();
+                self.disk_scroll = len.saturating_sub(1);
             }
             Tab::Services => {
-                self.service_scroll = self
-                    .snapshot
-                    .read_recovered()
-                    .services
-                    .len()
-                    .saturating_sub(1);
+                let len = self.snapshot.read_recovered().services.len();
+                self.service_scroll = len.saturating_sub(1);
                 self.refresh_selected_service_logs().await;
                 self.refresh_selected_service_failure_details().await;
             }

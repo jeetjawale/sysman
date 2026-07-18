@@ -5,8 +5,8 @@ impl App {
     pub(crate) async fn kill_selected_process(&mut self, force: bool) {
         let targets: Vec<String> = {
             let snapshot = self.snapshot.read_recovered();
-            if !self.selected_pids.is_empty() {
-                self.selected_pids.iter().cloned().collect()
+            if !self.selection.selected_pids.is_empty() {
+                self.selection.selected_pids.iter().cloned().collect()
             } else if let Some(process) = self.selected_process(&snapshot) {
                 vec![process.pid.clone()]
             } else {
@@ -34,7 +34,7 @@ impl App {
 
         if success_count == targets.len() {
             self.status_line = format!("Sent {action} to {success_count} process(es)");
-            self.selected_pids.clear();
+            self.selection.selected_pids.clear();
         } else {
             self.status_line = format!(
                 "Sent {action} to {}/{} process(es). Last error: {}",
@@ -49,8 +49,8 @@ impl App {
     pub(crate) async fn apply_renice_selected(&mut self) {
         let targets: Vec<String> = {
             let snapshot = self.snapshot.read_recovered();
-            if !self.selected_pids.is_empty() {
-                self.selected_pids.iter().cloned().collect()
+            if !self.selection.selected_pids.is_empty() {
+                self.selection.selected_pids.iter().cloned().collect()
             } else if let Some(process) = self.selected_process(&snapshot) {
                 vec![process.pid.clone()]
             } else {
@@ -63,7 +63,7 @@ impl App {
             return;
         }
 
-        let value = self.renice_value.trim();
+        let value = self.overlay.renice_value.trim();
         let Ok(nice) = value.parse::<i32>() else {
             self.status_line = format!("Invalid nice value: {value}");
             return;
@@ -90,7 +90,7 @@ impl App {
 
         if success_count == targets.len() {
             self.status_line = format!("Reniced {success_count} process(es) to {nice}");
-            self.selected_pids.clear();
+            self.selection.selected_pids.clear();
         } else {
             self.status_line = format!(
                 "Reniced {}/{} process(es). Last error: {}",
@@ -110,8 +110,8 @@ impl App {
 
         let (targets, cpu_cores) = {
             let snapshot = self.snapshot.read_recovered();
-            let pids: Vec<String> = if !self.selected_pids.is_empty() {
-                self.selected_pids.iter().cloned().collect()
+            let pids: Vec<String> = if !self.selection.selected_pids.is_empty() {
+                self.selection.selected_pids.iter().cloned().collect()
             } else if let Some(process) = self.selected_process(&snapshot) {
                 vec![process.pid.clone()]
             } else {
@@ -125,7 +125,7 @@ impl App {
             return;
         }
 
-        let value = self.pin_core_value.trim();
+        let value = self.overlay.pin_core_value.trim();
         let Ok(core) = value.parse::<usize>() else {
             self.status_line = format!("Invalid CPU core: {value}");
             return;
@@ -152,7 +152,7 @@ impl App {
 
         if success_count == targets.len() {
             self.status_line = format!("Pinned {success_count} process(es) to CPU core {core}");
-            self.selected_pids.clear();
+            self.selection.selected_pids.clear();
         } else {
             self.status_line = format!(
                 "Pinned {}/{} process(es). Last error: {}",
@@ -205,7 +205,7 @@ impl App {
     }
 
     pub(crate) async fn run_network_tools(&mut self) {
-        let target = self.network_tool_value.trim().to_string();
+        let target = self.overlay.network_tool_value.trim().to_string();
         if target.is_empty() {
             self.status_line = "Network tools target is empty".into();
             return;
@@ -218,12 +218,12 @@ impl App {
         }
 
         self.status_line = format!("Network tools running in background for {}...", target);
-        self.network_tool_loading = true;
+        self.jobs.network_tool_loading = true;
         self.network_tool_output.clear();
         self.network_tool_output.push(format!("Running network tools for {}...", target));
 
         let (sender, receiver) = std::sync::mpsc::channel();
-        self.network_tool_receiver = Some(receiver);
+        self.jobs.network_tool_receiver = Some(receiver);
 
         let provider = std::sync::Arc::clone(&self.provider);
         tokio::spawn(async move {
@@ -296,8 +296,8 @@ impl App {
     pub(crate) async fn act_on_selected_service(&mut self, action: &str) {
         let targets: Vec<String> = {
             let snapshot = self.snapshot.read_recovered();
-            if !self.selected_services.is_empty() {
-                self.selected_services.iter().cloned().collect()
+            if !self.selection.selected_services.is_empty() {
+                self.selection.selected_services.iter().cloned().collect()
             } else if let Some(service) = self.selected_service_name(&snapshot) {
                 vec![service]
             } else {
@@ -329,7 +329,7 @@ impl App {
 
         if success_count == targets.len() {
             self.status_line = format!("{action} OK for {success_count} service(s)");
-            self.selected_services.clear();
+            self.selection.selected_services.clear();
         } else {
             self.status_line = format!(
                 "{action} OK for {}/{} service(s). Last error: {}",
@@ -342,7 +342,7 @@ impl App {
     }
 
     pub(crate) fn apply_settings(&mut self) {
-        let Some(state) = self.settings_state.take() else {
+        let Some(state) = self.overlay.settings_state.take() else {
             return;
         };
 
@@ -358,6 +358,6 @@ impl App {
             }
             self.status_line = "Settings applied successfully".into();
         }
-        self.settings_open = false;
+        self.overlay.settings_open = false;
     }
 }

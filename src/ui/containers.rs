@@ -151,7 +151,7 @@ fn container_table<'a>(
 }
 
 fn draw_logs(frame: &mut Frame, area: Rect, app: &mut App) {
-    let id = app.container_logs_id.as_deref().unwrap_or("?");
+    let id = app.selection.container_logs_id.as_deref().unwrap_or("?");
     let title = format!("Container Logs: {id} | `Esc` back");
 
     let content = if let Some(error) = &app.container_logs_error {
