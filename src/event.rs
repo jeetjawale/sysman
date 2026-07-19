@@ -454,6 +454,11 @@ impl App {
                 self.refresh().await;
                 false
             }
+            #[cfg(feature = "debug-ui")]
+            KeyCode::F(12) => {
+                self.ui.debug_hud.show = !self.ui.debug_hud.show;
+                false
+            }
             KeyCode::Char('n') => {
                 if self.active_tab == Tab::Processes {
                     self.overlay.filter_input = false;
