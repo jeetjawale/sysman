@@ -38,15 +38,24 @@ impl CommandProvider for RealProvider {
             }
         }
 
+        let timeout_duration = if command == "docker" || command == "podman" {
+            tokio::time::Duration::from_millis(5000)
+        } else {
+            tokio::time::Duration::from_millis(2000)
+        };
+
         let output_result = tokio::time::timeout(
-            tokio::time::Duration::from_millis(2000),
+            timeout_duration,
             tokio::process::Command::new(command).args(args).output()
         ).await;
 
         let mut out = match output_result {
             Ok(Ok(o)) => o,
             Ok(Err(e)) => return Err(e.into()),
-            Err(_) => return Err(anyhow::anyhow!("Command '{}' timed out after 2.0 seconds", command)),
+            Err(_) => {
+                let secs = timeout_duration.as_secs_f64();
+                return Err(anyhow::anyhow!("Command '{}' timed out after {:.1} seconds", command, secs));
+            }
         };
 
         // If the command failed with a permission-like error, try with sudo non-interactive.
@@ -75,7 +84,7 @@ impl CommandProvider for RealProvider {
             let mut sudo_args = vec!["-n", command];
             sudo_args.extend_from_slice(args);
             let sudo_result = tokio::time::timeout(
-                tokio::time::Duration::from_millis(2000),
+                timeout_duration,
                 tokio::process::Command::new("sudo").args(&sudo_args).output()
             ).await;
 

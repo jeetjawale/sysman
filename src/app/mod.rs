@@ -60,10 +60,10 @@ async fn run_app(
 
     loop {
         let prev_refresh_count = app.refresh_count;
-        app.poll_background_jobs();
-        app.poll_scheduler();
+        let jobs_changed = app.poll_background_jobs();
+        let scheduler_changed = app.poll_scheduler();
 
-        if app.refresh_count != prev_refresh_count {
+        if app.refresh_count != prev_refresh_count || jobs_changed || scheduler_changed {
             should_redraw = true;
         }
 

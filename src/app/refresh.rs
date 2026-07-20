@@ -7,9 +7,11 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 impl App {
-    pub(crate) fn poll_scheduler(&mut self) {
+    pub(crate) fn poll_scheduler(&mut self) -> bool {
+        let mut changed = false;
         if let Some(ref mut rx) = self.scheduler_rx {
             while let Ok(output) = rx.try_recv() {
+                changed = true;
                 // Record error (or clear it)
                 if let Some(err) = output.error {
                     self.collector_errors
@@ -42,6 +44,7 @@ impl App {
                 }
             }
         }
+        changed
     }
 
     pub(crate) async fn refresh(&mut self) {
@@ -607,13 +610,15 @@ impl App {
         self.scan_selected_disk_dirs();
     }
 
-    pub(crate) fn poll_background_jobs(&mut self) {
+    pub(crate) fn poll_background_jobs(&mut self) -> bool {
+        let mut changed = false;
         if let Some(receiver) = self.jobs.disk_scan_receiver.take() {
             let mut keep_receiver = true;
             loop {
                 match receiver.try_recv() {
                     Ok(DiskScanEvent::Progress(progress)) => {
                         self.jobs.disk_scan_progress = Some(progress);
+                        changed = true;
                     }
                     Ok(DiskScanEvent::Complete {
                         mount,
@@ -633,6 +638,7 @@ impl App {
                             self.large_file_rows.len()
                         );
                         keep_receiver = false;
+                        changed = true;
                     }
                     Ok(DiskScanEvent::Failed(error)) => {
                         self.jobs.disk_scan_in_progress = false;
@@ -640,6 +646,7 @@ impl App {
                         self.jobs.disk_scan_started_at = None;
                         self.status_line = error;
                         keep_receiver = false;
+                        changed = true;
                     }
                     Err(mpsc::TryRecvError::Empty) => break,
                     Err(mpsc::TryRecvError::Disconnected) => {
@@ -648,6 +655,7 @@ impl App {
                         self.jobs.disk_scan_started_at = None;
                         self.status_line = "Disk scan worker disconnected".into();
                         keep_receiver = false;
+                        changed = true;
                         break;
                     }
                 }
@@ -663,6 +671,7 @@ impl App {
                     self.network_tool_output = output;
                     self.jobs.network_tool_loading = false;
                     self.status_line = "Network diagnostics complete".into();
+                    changed = true;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
                     self.jobs.network_tool_receiver = Some(receiver);
@@ -670,9 +679,11 @@ impl App {
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     self.jobs.network_tool_loading = false;
                     self.status_line = "Network tools worker disconnected".into();
+                    changed = true;
                 }
             }
         }
+        changed
     }
 
     pub(crate) fn notify_scheduler_visibility(&self) {
