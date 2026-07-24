@@ -30,7 +30,11 @@ impl CommandProvider for RealProvider {
                 let read_guard = cache.read().unwrap();
                 if let Some(&exists) = read_guard.get(&binary) {
                     return Ok(CommandOutput {
-                        stdout: if exists { format!("/usr/bin/{binary}\n") } else { String::new() },
+                        stdout: if exists {
+                            format!("/usr/bin/{binary}\n")
+                        } else {
+                            String::new()
+                        },
                         stderr: String::new(),
                         success: exists,
                     });
@@ -46,15 +50,20 @@ impl CommandProvider for RealProvider {
 
         let output_result = tokio::time::timeout(
             timeout_duration,
-            tokio::process::Command::new(command).args(args).output()
-        ).await;
+            tokio::process::Command::new(command).args(args).output(),
+        )
+        .await;
 
         let mut out = match output_result {
             Ok(Ok(o)) => o,
             Ok(Err(e)) => return Err(e.into()),
             Err(_) => {
                 let secs = timeout_duration.as_secs_f64();
-                return Err(anyhow::anyhow!("Command '{}' timed out after {:.1} seconds", command, secs));
+                return Err(anyhow::anyhow!(
+                    "Command '{}' timed out after {:.1} seconds",
+                    command,
+                    secs
+                ));
             }
         };
 
@@ -85,8 +94,11 @@ impl CommandProvider for RealProvider {
             sudo_args.extend_from_slice(args);
             let sudo_result = tokio::time::timeout(
                 timeout_duration,
-                tokio::process::Command::new("sudo").args(&sudo_args).output()
-            ).await;
+                tokio::process::Command::new("sudo")
+                    .args(&sudo_args)
+                    .output(),
+            )
+            .await;
 
             if let Ok(Ok(sudo_out)) = sudo_result
                 && sudo_out.status.success()

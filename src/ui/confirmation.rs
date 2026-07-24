@@ -10,7 +10,7 @@ pub fn draw(frame: &mut Frame, _area: Rect, app: &mut App) {
     };
 
     let area = frame.area();
-    
+
     // We want a smaller modal centered on screen
     let modal_area = centered_rect(50, 25, area);
     frame.render_widget(Clear, modal_area);
@@ -30,10 +30,7 @@ pub fn draw(frame: &mut Frame, _area: Rect, app: &mut App) {
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Min(0),
-            Constraint::Length(3),
-        ])
+        .constraints([Constraint::Min(0), Constraint::Length(3)])
         .split(inner_area);
 
     let msg_text = format!("\n{}", dialog.message);
@@ -48,16 +45,19 @@ pub fn draw(frame: &mut Frame, _area: Rect, app: &mut App) {
     let buttons = Line::from(vec![
         Span::styled(" [Esc] No ", Style::default().fg(app.theme.text_muted)),
         Span::raw("    "),
-        Span::styled(" [Enter] Yes ", Style::default().fg(app.theme.brand).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            " [Enter] Yes ",
+            Style::default()
+                .fg(app.theme.brand)
+                .add_modifier(Modifier::BOLD),
+        ),
     ]);
 
-    let footer = Paragraph::new(buttons)
-        .alignment(Alignment::Center)
-        .block(
-            Block::default()
-                .borders(Borders::TOP)
-                .border_style(Style::default().fg(app.theme.text_secondary)),
-        );
+    let footer = Paragraph::new(buttons).alignment(Alignment::Center).block(
+        Block::default()
+            .borders(Borders::TOP)
+            .border_style(Style::default().fg(app.theme.text_secondary)),
+    );
 
     frame.render_widget(footer, chunks[1]);
 }

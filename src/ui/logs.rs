@@ -19,7 +19,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
     let regex = app.view_model.logs.compiled_regex.as_ref();
 
     frame.render_widget(
-        logs_summary(app, &journal_rows, &syslog_rows, &dmesg_rows),
+        logs_summary(app, journal_rows, syslog_rows, dmesg_rows),
         sections[0],
     );
 
@@ -37,7 +37,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
                 log_panel(
                     app,
                     "Journalctl",
-                    &journal_rows,
+                    journal_rows,
                     app.logs_scroll,
                     panes[0].height.saturating_sub(3) as usize,
                     regex,
@@ -48,7 +48,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
                 log_panel(
                     app,
                     "Syslog",
-                    &syslog_rows,
+                    syslog_rows,
                     app.logs_scroll,
                     panes[1].height.saturating_sub(3) as usize,
                     regex,
@@ -59,7 +59,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
                 log_panel(
                     app,
                     "Dmesg",
-                    &dmesg_rows,
+                    dmesg_rows,
                     app.logs_scroll,
                     panes[2].height.saturating_sub(3) as usize,
                     regex,
@@ -71,7 +71,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
             log_panel(
                 app,
                 "Journalctl",
-                &journal_rows,
+                journal_rows,
                 app.logs_scroll,
                 sections[1].height.saturating_sub(3) as usize,
                 regex,
@@ -82,7 +82,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
             log_panel(
                 app,
                 "Syslog",
-                &syslog_rows,
+                syslog_rows,
                 app.logs_scroll,
                 sections[1].height.saturating_sub(3) as usize,
                 regex,
@@ -93,7 +93,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
             log_panel(
                 app,
                 "Dmesg",
-                &dmesg_rows,
+                dmesg_rows,
                 app.logs_scroll,
                 sections[1].height.saturating_sub(3) as usize,
                 regex,

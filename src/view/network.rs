@@ -49,3 +49,9 @@ impl NetworkViewModel {
             .collect();
     }
 }
+
+impl Default for NetworkViewModel {
+    fn default() -> Self {
+        Self::new()
+    }
+}

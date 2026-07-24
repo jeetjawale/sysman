@@ -1,7 +1,7 @@
-pub mod processes;
-pub mod network;
-pub mod logs;
 pub mod dashboard;
+pub mod logs;
+pub mod network;
+pub mod processes;
 
 pub struct ViewModel {
     pub processes: processes::ProcessesViewModel,
@@ -21,16 +21,18 @@ impl ViewModel {
             last_refresh_count: u64::MAX,
         }
     }
+}
 
+impl Default for ViewModel {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ViewModel {
     pub fn update(
         &mut self,
-        process_sort: crate::cli::ProcessSort,
-        process_filter: &str,
-        process_view: crate::app::ProcessViewMode,
-        process_tree_depth: usize,
-        connection_state_filter: crate::app::ConnectionStateFilter,
-        logs_query: &str,
-        logs_level_filter: crate::app::LogLevelFilter,
+        ui: &crate::app::UiState,
         refresh_count: u64,
         snapshot: &crate::collectors::Snapshot,
     ) {
@@ -38,24 +40,17 @@ impl ViewModel {
         let _enter = span.enter();
         let snapshot_changed = refresh_count != self.last_refresh_count;
         self.processes.update(
-            process_sort,
-            process_filter,
-            process_view,
-            process_tree_depth,
+            ui.process_sort,
+            &ui.process_filter,
+            ui.process_view,
+            ui.process_tree_depth,
             snapshot,
             snapshot_changed,
         );
-        self.network.update(
-            connection_state_filter,
-            snapshot,
-            snapshot_changed,
-        );
-        self.logs.update(
-            logs_query,
-            logs_level_filter,
-            snapshot,
-            snapshot_changed,
-        );
+        self.network
+            .update(ui.connection_state_filter, snapshot, snapshot_changed);
+        self.logs
+            .update(&ui.logs_query, ui.logs_level_filter, snapshot, snapshot_changed);
         self.dashboard.update(snapshot, snapshot_changed);
         self.last_refresh_count = refresh_count;
     }

@@ -1,5 +1,5 @@
-use criterion::{criterion_group, criterion_main, Criterion};
-use ratatui::{backend::TestBackend, Terminal};
+use criterion::{Criterion, criterion_group, criterion_main};
+use ratatui::{Terminal, backend::TestBackend};
 use std::sync::{Arc, RwLock};
 use sysman::app::{App, Tab};
 use sysman::collectors::Snapshot;
@@ -17,13 +17,7 @@ fn benchmark_tui(c: &mut Criterion) {
         b.iter(|| {
             let snap = snapshot.read().unwrap();
             app.view_model.update(
-                app.ui.process_sort,
-                &app.ui.process_filter,
-                app.ui.process_view,
-                app.ui.process_tree_depth,
-                app.ui.connection_state_filter,
-                &app.ui.logs_query,
-                app.ui.logs_level_filter,
+                &app.ui,
                 app.refresh_count,
                 &snap,
             );

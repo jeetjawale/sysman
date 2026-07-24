@@ -1,5 +1,5 @@
 use crate::app::ProcessViewMode;
-use crate::collectors::{Snapshot, ProcessRow};
+use crate::collectors::{ProcessRow, Snapshot};
 use std::collections::{HashMap, HashSet};
 
 pub struct ProcessesViewModel {
@@ -22,7 +22,15 @@ impl ProcessesViewModel {
             last_tree_depth: 0,
         }
     }
+}
 
+impl Default for ProcessesViewModel {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ProcessesViewModel {
     pub fn update(
         &mut self,
         sort: crate::cli::ProcessSort,
@@ -35,9 +43,15 @@ impl ProcessesViewModel {
         let sort_changed = self.last_sort != Some(sort);
         let filter_changed = self.last_filter != filter;
         let view_mode_changed = self.last_view_mode != Some(view_mode);
-        let tree_depth_changed = view_mode == ProcessViewMode::Tree && self.last_tree_depth != tree_depth;
+        let tree_depth_changed =
+            view_mode == ProcessViewMode::Tree && self.last_tree_depth != tree_depth;
 
-        if snapshot_changed || sort_changed || filter_changed || view_mode_changed || tree_depth_changed {
+        if snapshot_changed
+            || sort_changed
+            || filter_changed
+            || view_mode_changed
+            || tree_depth_changed
+        {
             self.rebuild(sort, filter, view_mode, tree_depth, snapshot);
             self.last_sort = Some(sort);
             self.last_filter = filter.to_string();
@@ -142,7 +156,12 @@ impl ProcessesViewModel {
         }
     }
 
-    fn rebuild_tree(&mut self, filtered: Vec<ProcessRow>, sort: crate::cli::ProcessSort, max_depth: usize) {
+    fn rebuild_tree(
+        &mut self,
+        filtered: Vec<ProcessRow>,
+        sort: crate::cli::ProcessSort,
+        max_depth: usize,
+    ) {
         let mut children: HashMap<String, Vec<ProcessRow>> = HashMap::new();
         let mut known_pids = HashSet::new();
         for process in &filtered {
@@ -150,7 +169,10 @@ impl ProcessesViewModel {
         }
         for process in &filtered {
             if let Some(parent) = &process.parent_pid {
-                children.entry(parent.clone()).or_default().push(process.clone());
+                children
+                    .entry(parent.clone())
+                    .or_default()
+                    .push(process.clone());
             }
         }
 
@@ -166,14 +188,7 @@ impl ProcessesViewModel {
 
         let mut visited = HashSet::new();
         for root in roots {
-            self.visit_tree(
-                &root,
-                0,
-                &children,
-                &mut visited,
-                sort,
-                max_depth,
-            );
+            self.visit_tree(&root, 0, &children, &mut visited, sort, max_depth);
         }
 
         for process in filtered {
@@ -214,8 +229,12 @@ impl ProcessesViewModel {
             crate::cli::ProcessSort::Cpu => {
                 processes.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then_with(|| a.name.cmp(&b.name)))
             }
-            crate::cli::ProcessSort::Memory => processes.sort_by_key(|p| std::cmp::Reverse(p.memory)),
-            crate::cli::ProcessSort::Pid => processes.sort_by_key(|p| p.pid.parse::<u32>().unwrap_or(0)),
+            crate::cli::ProcessSort::Memory => {
+                processes.sort_by_key(|p| std::cmp::Reverse(p.memory))
+            }
+            crate::cli::ProcessSort::Pid => {
+                processes.sort_by_key(|p| p.pid.parse::<u32>().unwrap_or(0))
+            }
             crate::cli::ProcessSort::Name => processes.sort_by_key(|p| p.name.clone()),
             crate::cli::ProcessSort::User => processes.sort_by_key(|p| p.user.clone()),
         }

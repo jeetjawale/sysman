@@ -28,3 +28,9 @@ impl DashboardViewModel {
         }
     }
 }
+
+impl Default for DashboardViewModel {
+    fn default() -> Self {
+        Self::new()
+    }
+}

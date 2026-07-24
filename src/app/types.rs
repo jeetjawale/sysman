@@ -201,9 +201,19 @@ pub struct OverlayState {
 #[derive(Clone)]
 #[allow(dead_code)]
 pub enum ConfirmationAction {
-    KillProcess { pids: Vec<String>, name: String, force: bool },
-    KillConnection { local: String, remote: String },
-    StopService { services: Vec<String>, name: String },
+    KillProcess {
+        pids: Vec<String>,
+        name: String,
+        force: bool,
+    },
+    KillConnection {
+        local: String,
+        remote: String,
+    },
+    StopService {
+        services: Vec<String>,
+        name: String,
+    },
 }
 
 #[derive(Clone)]

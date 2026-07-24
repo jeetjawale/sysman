@@ -242,6 +242,12 @@ impl CoreCollector {
     }
 }
 
+impl Default for CoreCollector {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[async_trait::async_trait]
 impl Collector for CoreCollector {
     fn metadata(&self) -> CollectorMeta {

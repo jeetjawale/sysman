@@ -4,7 +4,8 @@ use crate::ui::widgets;
 use ratatui::{
     prelude::*,
     widgets::{
-        Block, Borders, Cell, Paragraph, Row, Scrollbar, ScrollbarOrientation, ScrollbarState, Table, TableState,
+        Block, Borders, Cell, Paragraph, Row, Scrollbar, ScrollbarOrientation, ScrollbarState,
+        Table, TableState,
     },
 };
 
@@ -85,7 +86,9 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
     frame.render_stateful_widget(scrollbar, table_area, &mut scrollbar_state);
 
     if inspector_area.width > 0 {
-        let index = app.container_scroll.min(snapshot.containers.len().saturating_sub(1));
+        let index = app
+            .container_scroll
+            .min(snapshot.containers.len().saturating_sub(1));
         draw_container_details(frame, inspector_area, app, &snapshot.containers[index]);
     }
 }
@@ -199,19 +202,32 @@ fn draw_logs(frame: &mut Frame, area: Rect, app: &mut App) {
     frame.render_widget(p, area);
 }
 
-fn draw_container_details(frame: &mut Frame, area: Rect, app: &App, container: &crate::collectors::containers::ContainerRow) {
+fn draw_container_details(
+    frame: &mut Frame,
+    area: Rect,
+    app: &App,
+    container: &crate::collectors::containers::ContainerRow,
+) {
     let block = Block::default()
         .title(" Container Inspector ")
         .borders(Borders::ALL)
         .border_style(Style::default().fg(app.theme.brand));
 
-    let inner = area.inner(Margin { vertical: 1, horizontal: 2 });
+    let inner = area.inner(Margin {
+        vertical: 1,
+        horizontal: 2,
+    });
     frame.render_widget(block, area);
 
     let details = vec![
         Line::from(vec![
             Span::styled("Name:   ", Style::default().fg(app.theme.text_secondary)),
-            Span::styled(&container.name, Style::default().fg(app.theme.brand).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                &container.name,
+                Style::default()
+                    .fg(app.theme.brand)
+                    .add_modifier(Modifier::BOLD),
+            ),
         ]),
         Line::from(vec![
             Span::styled("ID:     ", Style::default().fg(app.theme.text_secondary)),
@@ -254,7 +270,6 @@ fn draw_container_details(frame: &mut Frame, area: Rect, app: &App, container: &
         ]),
     ];
 
-    let paragraph = Paragraph::new(details)
-        .wrap(ratatui::widgets::Wrap { trim: true });
+    let paragraph = Paragraph::new(details).wrap(ratatui::widgets::Wrap { trim: true });
     frame.render_widget(paragraph, inner);
 }

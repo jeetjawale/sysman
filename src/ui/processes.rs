@@ -11,15 +11,27 @@ use ratatui::{
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
     // Rebuild process label cache early to avoid Box::leak
-    let names: Vec<String> = app.view_model.processes.flat_rows.iter()
+    let names: Vec<String> = app
+        .view_model
+        .processes
+        .flat_rows
+        .iter()
         .take(5)
         .map(|row| collectors::truncate(&row.name, 10))
         .collect();
     app.process_chart_labels.clear();
     app.process_chart_labels.extend(names);
 
-    let view_rows: Vec<ProcessViewRow> = app.view_model.processes.flat_rows.iter().zip(&app.view_model.processes.flat_depths)
-        .map(|(p, &d)| ProcessViewRow { process: p, depth: d })
+    let view_rows: Vec<ProcessViewRow> = app
+        .view_model
+        .processes
+        .flat_rows
+        .iter()
+        .zip(&app.view_model.processes.flat_depths)
+        .map(|(p, &d)| ProcessViewRow {
+            process: p,
+            depth: d,
+        })
         .collect();
 
     // Responsive: decide layout based on terminal size

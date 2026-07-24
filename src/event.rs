@@ -1,4 +1,4 @@
-use crate::app::{App, Tab, ConfirmationAction};
+use crate::app::{App, ConfirmationAction, Tab};
 use crate::collectors::RwLockExt;
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -14,7 +14,11 @@ impl App {
                     let action = dialog.action.clone();
                     self.overlay.confirmation = None;
                     match action {
-                        ConfirmationAction::KillProcess { pids, name: _, force } => {
+                        ConfirmationAction::KillProcess {
+                            pids,
+                            name: _,
+                            force,
+                        } => {
                             self.kill_processes_confirmed(pids, force).await;
                         }
                         ConfirmationAction::KillConnection { local, remote } => {

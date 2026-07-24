@@ -63,18 +63,30 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
             .split(sections[0]);
         let r1 = Layout::default()
             .direction(Direction::Horizontal)
-            .constraints([Constraint::Percentage(33), Constraint::Percentage(34), Constraint::Percentage(33)])
+            .constraints([
+                Constraint::Percentage(33),
+                Constraint::Percentage(34),
+                Constraint::Percentage(33),
+            ])
             .split(rows[0]);
         let r2 = Layout::default()
             .direction(Direction::Horizontal)
-            .constraints([Constraint::Percentage(33), Constraint::Percentage(34), Constraint::Percentage(33)])
+            .constraints([
+                Constraint::Percentage(33),
+                Constraint::Percentage(34),
+                Constraint::Percentage(33),
+            ])
             .split(rows[1]);
         vec![r1[0], r1[1], r1[2], r2[0], r2[1], r2[2]]
     } else {
         // Narrow layout: 3 rows, 2 columns each
         let rows = Layout::default()
             .direction(Direction::Vertical)
-            .constraints([Constraint::Length(6), Constraint::Length(6), Constraint::Length(6)])
+            .constraints([
+                Constraint::Length(6),
+                Constraint::Length(6),
+                Constraint::Length(6),
+            ])
             .split(sections[0]);
         let r1 = Layout::default()
             .direction(Direction::Horizontal)

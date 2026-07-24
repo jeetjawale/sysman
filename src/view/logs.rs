@@ -72,3 +72,9 @@ impl LogsViewModel {
             .collect()
     }
 }
+
+impl Default for LogsViewModel {
+    fn default() -> Self {
+        Self::new()
+    }
+}

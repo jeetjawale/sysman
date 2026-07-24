@@ -69,25 +69,10 @@ async fn run_app(
 
         if should_redraw {
             {
-                let process_sort = app.process_sort;
-                let process_filter = app.process_filter.clone();
-                let process_view = app.process_view;
-                let process_tree_depth = app.process_tree_depth;
-                let connection_state_filter = app.connection_state_filter;
-                let logs_query = app.logs_query.clone();
-                let logs_level_filter = app.logs_level_filter;
-                let refresh_count = app.refresh_count;
-
                 let snapshot = app.snapshot.read_recovered();
                 app.view_model.update(
-                    process_sort,
-                    &process_filter,
-                    process_view,
-                    process_tree_depth,
-                    connection_state_filter,
-                    &logs_query,
-                    logs_level_filter,
-                    refresh_count,
+                    &app.ui,
+                    app.refresh_count,
                     &snapshot,
                 );
             }
@@ -123,7 +108,9 @@ async fn run_app(
         let old_anim = app.animation_frame;
         app.animation_frame = (app.animation_frame + 1) % 60;
         app.last_tick = Instant::now();
-        if app.animation_frame != old_anim && (app.active_tab == Tab::Overview || app.active_tab == Tab::Cpu) {
+        if app.animation_frame != old_anim
+            && (app.active_tab == Tab::Overview || app.active_tab == Tab::Cpu)
+        {
             should_redraw = true;
         }
 
@@ -496,7 +483,7 @@ impl App {
     #[cfg(feature = "debug-ui")]
     fn draw_debug_hud(&self, frame: &mut Frame) {
         use ratatui::widgets::{Block, Borders, Paragraph};
-        
+
         let area = frame.area();
         let hud_area = Rect {
             x: area.x + area.width.saturating_sub(37),
@@ -519,19 +506,37 @@ impl App {
 
         let lines = vec![
             Line::from(vec![
-                Span::styled("Draw Duration: ", Style::default().fg(self.theme.text_secondary)),
-                Span::styled(format!("{:.2} ms", self.ui.debug_hud.last_draw_ms), Style::default().fg(self.theme.brand)),
+                Span::styled(
+                    "Draw Duration: ",
+                    Style::default().fg(self.theme.text_secondary),
+                ),
+                Span::styled(
+                    format!("{:.2} ms", self.ui.debug_hud.last_draw_ms),
+                    Style::default().fg(self.theme.brand),
+                ),
             ]),
             Line::from(vec![
-                Span::styled("Draw Count:    ", Style::default().fg(self.theme.text_secondary)),
+                Span::styled(
+                    "Draw Count:    ",
+                    Style::default().fg(self.theme.text_secondary),
+                ),
                 Span::raw(self.ui.debug_hud.draw_count.to_string()),
             ]),
             Line::from(vec![
-                Span::styled("Collect Time:  ", Style::default().fg(self.theme.text_secondary)),
-                Span::styled(format!("{:.2} ms", self.ui.debug_hud.last_collect_ms), Style::default().fg(self.theme.brand)),
+                Span::styled(
+                    "Collect Time:  ",
+                    Style::default().fg(self.theme.text_secondary),
+                ),
+                Span::styled(
+                    format!("{:.2} ms", self.ui.debug_hud.last_collect_ms),
+                    Style::default().fg(self.theme.brand),
+                ),
             ]),
             Line::from(vec![
-                Span::styled("Refresh Count: ", Style::default().fg(self.theme.text_secondary)),
+                Span::styled(
+                    "Refresh Count: ",
+                    Style::default().fg(self.theme.text_secondary),
+                ),
                 Span::raw(self.refresh_count.to_string()),
             ]),
         ];

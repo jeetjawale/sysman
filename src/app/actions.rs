@@ -21,7 +21,12 @@ impl App {
 
         let name = if targets.len() == 1 {
             let snapshot = self.snapshot.read_recovered();
-            snapshot.processes.iter().find(|p| p.pid == targets[0]).map(|p| p.name.clone()).unwrap_or_else(|| targets[0].clone())
+            snapshot
+                .processes
+                .iter()
+                .find(|p| p.pid == targets[0])
+                .map(|p| p.name.clone())
+                .unwrap_or_else(|| targets[0].clone())
         } else {
             format!("{} processes", targets.len())
         };
@@ -259,7 +264,8 @@ impl App {
         self.status_line = format!("Network tools running in background for {}...", target);
         self.jobs.network_tool_loading = true;
         self.network_tool_output.clear();
-        self.network_tool_output.push(format!("Running network tools for {}...", target));
+        self.network_tool_output
+            .push(format!("Running network tools for {}...", target));
 
         let (sender, receiver) = std::sync::mpsc::channel();
         self.jobs.network_tool_receiver = Some(receiver);
