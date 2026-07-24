@@ -77,10 +77,14 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
                 &app.histories.cpu_total,
                 app.theme.status_info,
                 app.animation_frame,
+                trends[0].width as usize,
             ),
             trends[0],
         );
-        frame.render_widget(temperature_history_panel(app), trends[1]);
+        frame.render_widget(
+            temperature_history_panel(app, trends[1].width as usize),
+            trends[1],
+        );
         sections[2]
     } else {
         sections[1]
@@ -173,8 +177,23 @@ fn thermal_panel(app: &App, snapshot: &Snapshot) -> Paragraph<'static> {
     Paragraph::new(lines).block(widgets::block(&app.theme, "Thermal / Throttle"))
 }
 
-fn temperature_history_panel(app: &App) -> Sparkline<'static> {
-    let data: Vec<u64> = app.histories.cpu_temp.iter().copied().collect();
+fn temperature_history_panel(app: &App, target_width: usize) -> Sparkline<'static> {
+    let inner_width = target_width.saturating_sub(2).max(1);
+    let initial_val = app.histories.cpu_temp.back().copied().unwrap_or(0);
+    let mut data: Vec<u64> = Vec::with_capacity(inner_width);
+    if app.histories.cpu_temp.len() < inner_width {
+        data.resize(inner_width - app.histories.cpu_temp.len(), initial_val);
+        data.extend(app.histories.cpu_temp.iter().copied());
+    } else {
+        data.extend(
+            app.histories
+                .cpu_temp
+                .iter()
+                .skip(app.histories.cpu_temp.len() - inner_width)
+                .copied(),
+        );
+    }
+
     let current = app.histories.cpu_temp.back().copied().unwrap_or(0) as f64;
     let color = if app.histories.cpu_temp.is_empty() {
         app.theme.text_muted
@@ -183,10 +202,10 @@ fn temperature_history_panel(app: &App) -> Sparkline<'static> {
     };
     Sparkline::default()
         .block(widgets::surface_block(&app.theme, "CPU Temp History"))
-        .style(Style::default().fg(color).bg(app.theme.alt_row_bg))
+        .style(Style::default().fg(color))
         .data(&data)
         .max(120)
-        .direction(ratatui::widgets::RenderDirection::LeftToRight)
+        .direction(ratatui::widgets::RenderDirection::RightToLeft)
 }
 
 fn render_per_core_grid(frame: &mut Frame, area: Rect, app: &App, snapshot: &Snapshot) {
@@ -216,7 +235,16 @@ fn render_per_core_grid(frame: &mut Frame, area: Rect, app: &App, snapshot: &Sna
                 .get(core_index)
                 .cloned()
                 .unwrap_or_default();
-            let data: Vec<u64> = history.iter().copied().collect();
+            let inner_width = (cell.width as usize).saturating_sub(2).max(1);
+            let initial_val = history.back().copied().unwrap_or(0);
+            let mut data: Vec<u64> = Vec::with_capacity(inner_width);
+            if history.len() < inner_width {
+                data.resize(inner_width - history.len(), initial_val);
+                data.extend(history.iter().copied());
+            } else {
+                data.extend(history.iter().skip(history.len() - inner_width).copied());
+            }
+
             let core_val = snapshot
                 .cpu_per_core
                 .get(core_index)
@@ -230,7 +258,8 @@ fn render_per_core_grid(frame: &mut Frame, area: Rect, app: &App, snapshot: &Sna
                     ))
                     .style(Style::default().fg(widgets::status_color(&app.theme, core_val as f64)))
                     .data(&data)
-                    .max(100),
+                    .max(100)
+                    .direction(ratatui::widgets::RenderDirection::RightToLeft),
                 *cell,
             );
         }

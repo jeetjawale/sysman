@@ -225,6 +225,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
                 &app.histories.cpu_total,
                 app.theme.status_info,
                 app.animation_frame,
+                middle[0].width as usize,
             ),
             middle[0],
         );
@@ -236,6 +237,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
                 &app.histories.memory_used,
                 app.theme.status_warn,
                 app.animation_frame,
+                middle[1].width as usize,
             ),
             middle[1],
         );

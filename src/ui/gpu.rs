@@ -132,6 +132,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
             &app.histories.gpu_util,
             app.theme.status_info,
             100,
+            right[0].width as usize,
         ),
         right[0],
     );
@@ -142,6 +143,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
             &app.histories.gpu_vram,
             app.theme.status_warn,
             100,
+            right[1].width as usize,
         ),
         right[1],
     );
@@ -152,6 +154,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
             &app.histories.gpu_temp,
             app.theme.status_error,
             120,
+            right[2].width as usize,
         ),
         right[2],
     );
@@ -162,6 +165,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
             &app.histories.gpu_power,
             app.theme.brand,
             dynamic_max(&app.histories.gpu_power, 100),
+            right[3].width as usize,
         ),
         right[3],
     );
@@ -172,6 +176,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
             &app.histories.gpu_fan,
             app.theme.status_good,
             100,
+            right[4].width as usize,
         ),
         right[4],
     );
@@ -308,14 +313,24 @@ fn history_panel<'a>(
     history: &std::collections::VecDeque<u64>,
     color: Color,
     max: u64,
+    target_width: usize,
 ) -> Sparkline<'a> {
-    let data: Vec<u64> = history.iter().copied().collect();
+    let inner_width = target_width.saturating_sub(2).max(1);
+    let initial_val = history.back().copied().unwrap_or(0);
+    let mut data: Vec<u64> = Vec::with_capacity(inner_width);
+    if history.len() < inner_width {
+        data.resize(inner_width - history.len(), initial_val);
+        data.extend(history.iter().copied());
+    } else {
+        data.extend(history.iter().skip(history.len() - inner_width).copied());
+    }
+
     Sparkline::default()
         .block(widgets::surface_block(&app.theme, title))
-        .style(Style::default().fg(color).bg(app.theme.alt_row_bg))
+        .style(Style::default().fg(color))
         .data(&data)
         .max(max.max(1))
-        .direction(ratatui::widgets::RenderDirection::LeftToRight)
+        .direction(ratatui::widgets::RenderDirection::RightToLeft)
 }
 
 fn dynamic_max(history: &std::collections::VecDeque<u64>, floor: u64) -> u64 {

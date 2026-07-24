@@ -209,16 +209,25 @@ pub fn spark_panel<'a>(
     history: &VecDeque<u64>,
     color: Color,
     frame: u32,
+    target_width: usize,
 ) -> Sparkline<'a> {
-    let data: Vec<u64> = history.iter().copied().collect();
+    let inner_width = target_width.saturating_sub(2).max(1);
+    let initial_val = history.back().copied().unwrap_or(0);
+    let mut data: Vec<u64> = Vec::with_capacity(inner_width);
+    if history.len() < inner_width {
+        data.resize(inner_width - history.len(), initial_val);
+        data.extend(history.iter().copied());
+    } else {
+        data.extend(history.iter().skip(history.len() - inner_width).copied());
+    }
     let glow = glow_color(color, 0.9, frame);
 
     Sparkline::default()
         .block(surface_block(theme, title))
-        .style(Style::default().fg(glow).bg(theme.alt_row_bg))
+        .style(Style::default().fg(glow))
         .data(&data)
         .max(100)
-        .direction(ratatui::widgets::RenderDirection::LeftToRight)
+        .direction(ratatui::widgets::RenderDirection::RightToLeft)
 }
 
 // ---------------------------------------------------------------------------
