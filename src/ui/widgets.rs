@@ -212,10 +212,9 @@ pub fn spark_panel<'a>(
     target_width: usize,
 ) -> Sparkline<'a> {
     let inner_width = target_width.saturating_sub(2).max(1);
-    let initial_val = history.back().copied().unwrap_or(0);
     let mut data: Vec<u64> = Vec::with_capacity(inner_width);
     if history.len() < inner_width {
-        data.resize(inner_width - history.len(), initial_val);
+        data.resize(inner_width - history.len(), 0);
         data.extend(history.iter().copied());
     } else {
         data.extend(history.iter().skip(history.len() - inner_width).copied());

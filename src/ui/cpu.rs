@@ -179,10 +179,9 @@ fn thermal_panel(app: &App, snapshot: &Snapshot) -> Paragraph<'static> {
 
 fn temperature_history_panel(app: &App, target_width: usize) -> Sparkline<'static> {
     let inner_width = target_width.saturating_sub(2).max(1);
-    let initial_val = app.histories.cpu_temp.back().copied().unwrap_or(0);
     let mut data: Vec<u64> = Vec::with_capacity(inner_width);
     if app.histories.cpu_temp.len() < inner_width {
-        data.resize(inner_width - app.histories.cpu_temp.len(), initial_val);
+        data.resize(inner_width - app.histories.cpu_temp.len(), 0);
         data.extend(app.histories.cpu_temp.iter().copied());
     } else {
         data.extend(
@@ -236,10 +235,9 @@ fn render_per_core_grid(frame: &mut Frame, area: Rect, app: &App, snapshot: &Sna
                 .cloned()
                 .unwrap_or_default();
             let inner_width = (cell.width as usize).saturating_sub(2).max(1);
-            let initial_val = history.back().copied().unwrap_or(0);
             let mut data: Vec<u64> = Vec::with_capacity(inner_width);
             if history.len() < inner_width {
-                data.resize(inner_width - history.len(), initial_val);
+                data.resize(inner_width - history.len(), 0);
                 data.extend(history.iter().copied());
             } else {
                 data.extend(history.iter().skip(history.len() - inner_width).copied());
