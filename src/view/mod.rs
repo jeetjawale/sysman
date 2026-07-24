@@ -49,8 +49,12 @@ impl ViewModel {
         );
         self.network
             .update(ui.connection_state_filter, snapshot, snapshot_changed);
-        self.logs
-            .update(&ui.logs_query, ui.logs_level_filter, snapshot, snapshot_changed);
+        self.logs.update(
+            &ui.logs_query,
+            ui.logs_level_filter,
+            snapshot,
+            snapshot_changed,
+        );
         self.dashboard.update(snapshot, snapshot_changed);
         self.last_refresh_count = refresh_count;
     }

@@ -16,11 +16,7 @@ fn benchmark_tui(c: &mut Criterion) {
     c.bench_function("view_model_update", |b| {
         b.iter(|| {
             let snap = snapshot.read().unwrap();
-            app.view_model.update(
-                &app.ui,
-                app.refresh_count,
-                &snap,
-            );
+            app.view_model.update(&app.ui, app.refresh_count, &snap);
         })
     });
 

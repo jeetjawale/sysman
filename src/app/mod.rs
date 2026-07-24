@@ -70,11 +70,7 @@ async fn run_app(
         if should_redraw {
             {
                 let snapshot = app.snapshot.read_recovered();
-                app.view_model.update(
-                    &app.ui,
-                    app.refresh_count,
-                    &snapshot,
-                );
+                app.view_model.update(&app.ui, app.refresh_count, &snapshot);
             }
             #[cfg(feature = "debug-ui")]
             let draw_start = Instant::now();
