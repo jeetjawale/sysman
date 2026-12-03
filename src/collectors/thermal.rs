@@ -1,4 +1,4 @@
-use super::CommandProvider;
+use super::provider::{CommandProvider, command_exists};
 use std::fs;
 
 pub async fn collect_temperatures(provider: &dyn CommandProvider) -> Vec<String> {
@@ -90,13 +90,6 @@ pub fn collect_battery_info() -> Vec<String> {
         rows.push(line);
     }
     rows
-}
-
-async fn command_exists(provider: &dyn CommandProvider, binary: &str) -> bool {
-    provider
-        .run("which", &[binary])
-        .await
-        .is_ok_and(|output| output.success)
 }
 
 #[cfg(test)]

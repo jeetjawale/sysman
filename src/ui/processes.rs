@@ -10,18 +10,6 @@ use ratatui::{
 };
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
-    // Rebuild process label cache early to avoid Box::leak
-    let names: Vec<String> = app
-        .view_model
-        .processes
-        .flat_rows
-        .iter()
-        .take(5)
-        .map(|row| collectors::truncate(&row.name, 10))
-        .collect();
-    app.process_chart_labels.clear();
-    app.process_chart_labels.extend(names);
-
     let view_rows: Vec<ProcessViewRow> = app
         .view_model
         .processes
@@ -88,7 +76,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
         .split(body_area);
 
     let mut table_state = TableState::default();
-    table_state.select(Some(app.process_scroll));
+    table_state.select((!view_rows.is_empty()).then_some(0));
     frame.render_stateful_widget(
         process_table(
             app,
@@ -122,9 +110,12 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
 
         frame.render_widget(process_stats(app, snapshot, view_rows.len()), sidebar[0]);
 
-        // Build process memory barchart using cached labels
-        let process_memory_data: Vec<(&str, u64)> = app
-            .process_chart_labels
+        let labels: Vec<_> = view_rows
+            .iter()
+            .take(5)
+            .map(|row| collectors::truncate(&row.process.name, 10))
+            .collect();
+        let process_memory_data: Vec<(&str, u64)> = labels
             .iter()
             .zip(view_rows.iter().take(5))
             .map(|(label, row)| (label.as_str(), row.process.memory / (1024 * 1024)))
@@ -149,7 +140,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
             frame.render_widget(process_memory_widget, sidebar[1]);
         }
 
-        frame.render_widget(process_details_panel(app, snapshot), sidebar[2]);
+        frame.render_widget(process_details_panel(app), sidebar[2]);
         frame.render_widget(process_guidance(app, snapshot), sidebar[3]);
     }
 }
@@ -335,7 +326,7 @@ fn process_guidance<'a>(app: &'a App, snapshot: &'a Snapshot) -> List<'a> {
         ListItem::new("• `p` cycles view: flat → tree → user → service → container"),
         ListItem::new("• `+`/`-` changes tree depth"),
         ListItem::new("• `x` term, `z` kill, `n` renice, `a` pin core"),
-        ListItem::new("• `j/k` to scroll, `gg/G` top/bottom"),
+        ListItem::new("• ↑/↓ to scroll, `gg/G` top/bottom"),
     ];
 
     List::new(items)
@@ -343,19 +334,16 @@ fn process_guidance<'a>(app: &'a App, snapshot: &'a Snapshot) -> List<'a> {
         .highlight_style(Style::default().fg(app.theme.brand))
 }
 
-fn process_details_panel(app: &App, snapshot: &Snapshot) -> Paragraph<'static> {
+fn process_details_panel(app: &App) -> Paragraph<'static> {
     let mut lines: Vec<Line> = Vec::new();
     let selected = app
-        .selected_process(snapshot)
+        .selected_process()
         .map(|process| process.pid.clone())
         .unwrap_or_else(|| "none".into());
     lines.push(widgets::kv_line(&app.theme, "PID", &selected));
 
     // Show suspicious flag prominently if set.
-    if let Some(reason) = app
-        .selected_process(snapshot)
-        .and_then(|p| p.suspicious.as_ref())
-    {
+    if let Some(reason) = app.selected_process().and_then(|p| p.suspicious.as_ref()) {
         lines.push(Line::from(vec![
             Span::styled(
                 "⚠ Suspicious: ",

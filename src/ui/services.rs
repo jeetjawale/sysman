@@ -32,12 +32,13 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
         .split(draw_area);
 
     // -- Service table ------------------------------------------------------
+    let services: Vec<_> = app.visible_services(snapshot).collect();
     let mut service_state = TableState::default();
-    service_state.select(Some(app.service_scroll));
+    service_state.select(services.get(app.service_scroll).map(|_| 0));
     frame.render_stateful_widget(
         service_table(
             app,
-            &snapshot.services,
+            &services,
             app.service_scroll,
             widgets::visible_rows(sections[0], 4),
         ),
@@ -47,7 +48,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
     let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
         .thumb_style(Style::default().fg(app.theme.brand))
         .track_style(Style::default().fg(app.theme.border));
-    let mut scrollbar_state = ScrollbarState::new(snapshot.services.len())
+    let mut scrollbar_state = ScrollbarState::new(services.len())
         .position(app.service_scroll)
         .viewport_content_length(widgets::visible_rows(sections[0], 4));
     frame.render_stateful_widget(scrollbar, sections[0], &mut scrollbar_state);
@@ -64,8 +65,8 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
         ])
         .split(sections[1]);
 
-    frame.render_widget(service_stats(app, snapshot), sidebar[0]);
-    frame.render_widget(service_focus(app, snapshot), sidebar[1]);
+    frame.render_widget(service_stats(app, snapshot, services.len()), sidebar[0]);
+    frame.render_widget(service_focus(app, &services), sidebar[1]);
     frame.render_widget(service_failure_details(app), sidebar[2]);
     frame.render_widget(service_guidance(app, snapshot), sidebar[3]);
     frame.render_widget(service_logs(app, snapshot), sidebar[4]);
@@ -91,7 +92,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
 
 fn service_table<'a>(
     app: &'a App,
-    services: &'a [ServiceRow],
+    services: &'a [&ServiceRow],
     offset: usize,
     height: usize,
 ) -> Table<'a> {
@@ -175,10 +176,10 @@ fn service_table<'a>(
     ))
 }
 
-fn service_stats(app: &App, snapshot: &Snapshot) -> Paragraph<'static> {
+fn service_stats(app: &App, snapshot: &Snapshot, visible_count: usize) -> Paragraph<'static> {
     let counts = snapshot.service_state_counts.unwrap_or_default();
     let mut lines = vec![
-        widgets::kv_line(&app.theme, "Rows", &snapshot.services.len().to_string()),
+        widgets::kv_line(&app.theme, "Rows", &visible_count.to_string()),
         widgets::kv_line(&app.theme, "Filter", app.service_state_filter_label()),
         widgets::kv_line(&app.theme, "Running", &counts.running.to_string()),
         widgets::kv_line(&app.theme, "Failed", &counts.failed.to_string()),
@@ -210,9 +211,9 @@ fn service_stats(app: &App, snapshot: &Snapshot) -> Paragraph<'static> {
     Paragraph::new(lines).block(widgets::block(&app.theme, "Summary"))
 }
 
-fn service_focus(app: &App, snapshot: &Snapshot) -> Paragraph<'static> {
+fn service_focus(app: &App, services: &[&ServiceRow]) -> Paragraph<'static> {
     let mut lines = Vec::new();
-    for service in snapshot.services.iter().take(5) {
+    for service in services.iter().take(5) {
         lines.push(Line::from(vec![
             Span::styled(
                 widgets::pad_status(&service.sub),

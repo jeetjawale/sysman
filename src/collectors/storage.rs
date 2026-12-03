@@ -1,4 +1,4 @@
-use super::provider::CommandProvider;
+use super::provider::{CommandProvider, command_exists};
 use std::collections::HashMap;
 use std::fs;
 use sysinfo::Disks;
@@ -295,11 +295,4 @@ async fn read_single_smart_health(provider: &dyn CommandProvider, device: &str) 
         };
     }
     row
-}
-
-async fn command_exists(provider: &dyn CommandProvider, binary: &str) -> bool {
-    provider
-        .run("which", &[binary])
-        .await
-        .is_ok_and(|output| output.success)
 }

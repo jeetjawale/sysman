@@ -1,7 +1,6 @@
 use crate::cli::{Command, ProcessSort, ServiceAction, ServiceState};
 use crate::collectors::{self, RealProvider};
 use anyhow::Result;
-use std::collections::HashMap;
 use sysinfo::System;
 
 pub async fn execute(command: Command) -> Result<()> {
@@ -18,72 +17,57 @@ pub async fn execute(command: Command) -> Result<()> {
 }
 
 async fn print_summary() -> Result<()> {
-    let mut sys = System::new_all();
-    sys.refresh_all();
+    let mut sys = System::new();
+    sys.refresh_cpu_usage();
     let provider = RealProvider;
-    let filter = collectors::CollectionFilter {
-        medium_lane: true,
-        slow_lane: true,
-        ..Default::default()
-    };
-    let mut cache = collectors::procs::ProcessCache::default();
-    let limit = 10;
-    let mut net_counters = HashMap::new();
-    let mut disk_counters = collectors::DiskIoCounters::default();
-    let snapshot = collectors::collect_snapshot(
-        &mut sys,
-        &provider,
-        ServiceState::Running,
-        limit,
-        filter,
-        None,
-        &mut cache,
-        &mut net_counters,
-        &mut disk_counters,
-        1.0,
-    )
-    .await?;
+    let (disks, service_counts, _) = tokio::join!(
+        collectors::storage::collect_disks(&provider),
+        collectors::systemd::count_service_states(&provider),
+        tokio::time::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL),
+    );
+    sys.refresh_cpu_usage();
+    sys.refresh_memory();
 
     println!("System Summary");
     println!("==============");
-    println!("Host: {}", snapshot.host);
-    println!("OS: {}", snapshot.os);
-    println!("Kernel: {}", snapshot.kernel);
-    println!("Uptime: {}", collectors::format_duration(snapshot.uptime));
+    println!("Host: {}", collectors::host::host_name());
+    println!("OS: {}", collectors::host::os_label());
+    println!(
+        "Kernel: {}",
+        System::kernel_version().unwrap_or_else(|| "unknown".into())
+    );
+    println!("Uptime: {}", collectors::format_duration(System::uptime()));
     println!(
         "CPU: {:.1}% total usage across {} cores",
-        snapshot.cpu_usage, snapshot.cpu_cores
+        sys.global_cpu_usage(),
+        sys.cpus().len()
     );
     println!(
         "Memory: {} / {} used",
-        collectors::format_bytes(snapshot.used_memory),
-        collectors::format_bytes(snapshot.total_memory)
+        collectors::format_bytes(sys.used_memory()),
+        collectors::format_bytes(sys.total_memory())
     );
     println!(
         "Swap: {} / {} used",
-        collectors::format_bytes(snapshot.used_swap),
-        collectors::format_bytes(snapshot.total_swap)
+        collectors::format_bytes(sys.used_swap()),
+        collectors::format_bytes(sys.total_swap())
     );
-    match snapshot
-        .disks
-        .iter()
-        .max_by(|a, b| a.usage.total_cmp(&b.usage))
-    {
+    match disks.iter().max_by(|a, b| a.usage.total_cmp(&b.usage)) {
         Some(disk) => {
             println!(
                 "Disks: {} mounted, busiest {} at {:.1}%",
-                snapshot.disks.len(),
+                disks.len(),
                 disk.mount,
                 disk.usage
             );
         }
-        None => println!("Disks: {} mounted", snapshot.disks.len()),
+        None => println!("Disks: {} mounted", disks.len()),
     }
 
-    if let Some(service_summary) = snapshot.service_summary {
+    if let Ok(counts) = service_counts {
         println!(
             "Services: {} running, {} failed",
-            service_summary.running, service_summary.failed
+            counts.running, counts.failed
         );
     } else {
         println!("Services: systemd data unavailable");
@@ -93,8 +77,7 @@ async fn print_summary() -> Result<()> {
 }
 
 async fn print_system() -> Result<()> {
-    let mut system = System::new_all();
-    system.refresh_all();
+    let system = System::new_all();
     let provider = RealProvider;
     let hardware = collectors::host::collect_hardware_info(&provider).await;
 
@@ -152,7 +135,7 @@ async fn print_system() -> Result<()> {
 }
 
 fn print_memory() -> Result<()> {
-    let mut system = System::new_all();
+    let mut system = System::new();
     system.refresh_memory();
 
     println!("Memory");

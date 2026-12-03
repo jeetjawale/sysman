@@ -63,12 +63,10 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
             Tab::Cpu => "",
             Tab::Memory => "",
             Tab::Processes => {
-                "`/` filter, `s` sort, `p` view, `j/k` scroll, `k` kill, `K` sigkill, `r` renice, `a` pin"
+                "`/` filter, `s` sort, `p` view, ↑/↓ scroll, `k` kill, `K` sigkill, `r` renice, `a` pin"
             }
             Tab::Containers => "`j/k` scroll, `gg/G` jump, `u/i/o` lifecycle, `Enter` logs",
-            Tab::Network => {
-                "`/` filter, `c` state, `j/k` scroll, `k` kill, `b` block IP, `t` tools"
-            }
+            Tab::Network => "`c` state, ↑/↓ scroll, `k` kill, `b` block IP, `t` tools",
             Tab::Disk => " j/k gg/G f async-scan m depth",
             Tab::Gpu => "",
             Tab::Services => " j/k gg/G s filter u/i/o e/d w/W",

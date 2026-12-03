@@ -35,14 +35,27 @@ impl NetworkViewModel {
             .iter()
             .filter(|conn| match connection_state_filter {
                 ConnectionStateFilter::All => true,
-                ConnectionStateFilter::Established => conn.state == "ESTABLISHED",
-                ConnectionStateFilter::Listen => conn.state == "LISTEN",
-                ConnectionStateFilter::Closing => {
-                    conn.state == "CLOSE_WAIT"
-                        || conn.state == "TIME_WAIT"
-                        || conn.state == "FIN_WAIT1"
-                        || conn.state == "FIN_WAIT2"
+                ConnectionStateFilter::Established => {
+                    matches!(conn.state.as_str(), "ESTAB" | "ESTABLISHED")
                 }
+                ConnectionStateFilter::Listen => conn.state == "LISTEN",
+                ConnectionStateFilter::Closing => matches!(
+                    conn.state.as_str(),
+                    "TIME_WAIT"
+                        | "TIME-WAIT"
+                        | "CLOSE_WAIT"
+                        | "CLOSE-WAIT"
+                        | "CLOSING"
+                        | "SYN-SENT"
+                        | "SYN-RECV"
+                        | "FIN-WAIT-1"
+                        | "FIN-WAIT-2"
+                        | "FIN_WAIT1"
+                        | "FIN_WAIT2"
+                        | "LAST_ACK"
+                        | "LAST-ACK"
+                        | "CLOSED"
+                ),
                 ConnectionStateFilter::Suspicious => conn.suspicious.is_some(),
             })
             .cloned()

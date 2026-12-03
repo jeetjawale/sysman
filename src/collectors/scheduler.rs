@@ -1,5 +1,6 @@
+use crate::app::Tab;
 use crate::collectors::{
-    Collector, CollectorOutput, RefreshStrategy, RwLockExt, Snapshot, provider::CommandProvider,
+    Collector, CollectorOutput, RwLockExt, Snapshot, provider::CommandProvider,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
@@ -8,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 
 pub enum ConfigCommand {
     ReloadPlugins(Vec<String>),
-    UpdateVisibility(String),
+    UpdateVisibility(Tab),
 }
 
 pub struct Scheduler {
@@ -16,7 +17,7 @@ pub struct Scheduler {
     provider: Arc<dyn CommandProvider>,
     output_tx: mpsc::UnboundedSender<CollectorOutput>,
     command_rx: mpsc::UnboundedReceiver<ConfigCommand>,
-    visibility_tx: watch::Sender<String>,
+    visibility_tx: watch::Sender<Tab>,
     active_tasks: HashMap<String, CancellationToken>,
 }
 
@@ -30,7 +31,7 @@ impl Scheduler {
     ) {
         let (tx, rx) = mpsc::unbounded_channel();
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
-        let (v_tx, _) = watch::channel("Overview".to_string());
+        let (v_tx, _) = watch::channel(Tab::Overview);
         (
             Self {
                 collectors: HashMap::new(),
@@ -50,11 +51,21 @@ impl Scheduler {
         self.collectors.insert(id, collector);
     }
 
-    pub async fn run(mut self, snapshot: Arc<RwLock<Snapshot>>, shutdown_token: CancellationToken) {
+    pub async fn run(
+        mut self,
+        snapshot: Arc<RwLock<Snapshot>>,
+        shutdown_token: CancellationToken,
+        enabled_plugins: &[String],
+    ) {
         let visibility_rx = self.visibility_tx.subscribe();
 
-        // Initial spawn of all collectors
-        let initial_ids: Vec<String> = self.collectors.keys().cloned().collect();
+        // Core metrics and logs are always enabled.
+        let initial_ids: Vec<String> = self
+            .collectors
+            .keys()
+            .filter(|id| matches!(id.as_str(), "core" | "logs") || enabled_plugins.contains(id))
+            .cloned()
+            .collect();
         for id in initial_ids {
             self.spawn_collector(&id, Arc::clone(&snapshot), visibility_rx.clone());
         }
@@ -62,10 +73,6 @@ impl Scheduler {
         loop {
             tokio::select! {
                 _ = shutdown_token.cancelled() => {
-                    // Cancel all active tasks
-                    for (_, token) in self.active_tasks.drain() {
-                        token.cancel();
-                    }
                     break;
                 }
                 cmd = self.command_rx.recv() => {
@@ -97,13 +104,16 @@ impl Scheduler {
                 }
             }
         }
+        for token in self.active_tasks.values() {
+            token.cancel();
+        }
     }
 
     fn spawn_collector(
         &mut self,
         id: &str,
         snapshot: Arc<RwLock<Snapshot>>,
-        visibility_rx: watch::Receiver<String>,
+        visibility_rx: watch::Receiver<Tab>,
     ) {
         let Some(collector) = self.collectors.get(id).cloned() else {
             return;
@@ -119,14 +129,11 @@ impl Scheduler {
 
         tokio::spawn(async move {
             let meta = collector.metadata();
-            let normal_interval = match meta.strategy {
-                RefreshStrategy::Fixed(d) => d,
-                RefreshStrategy::OnDemand => return,
-            };
+            let normal_interval = meta.interval;
 
             let mut last_snapshot: Option<Snapshot> = None;
 
-            let mut current_is_visible = collector.is_visible(&visibility_rx.borrow());
+            let mut current_is_visible = collector.is_visible(*visibility_rx.borrow());
             let mut current_interval = if current_is_visible {
                 normal_interval
             } else {
@@ -134,7 +141,7 @@ impl Scheduler {
             };
 
             let mut timer = tokio::time::interval(current_interval);
-            // Don't tick immediately on creation to avoid rapid polling during startup/tabs.
+            // Collect once on startup, then delay missed ticks.
             timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
             loop {
@@ -143,7 +150,8 @@ impl Scheduler {
                         break;
                     }
                     _ = timer.tick() => {
-                        let output = collector.collect(provider.as_ref(), last_snapshot.as_ref()).await;
+                        let active_tab = *visibility_rx.borrow();
+                        let output = collector.collect(active_tab, provider.as_ref(), last_snapshot.as_ref()).await;
                         match output {
                             Ok(out) => {
                                 // Update local snapshot for next diff AND shared snapshot
@@ -217,10 +225,6 @@ impl Scheduler {
                                         shared.network_process_rows = snapshot_update.network_process_rows.clone();
                                         shared.disk_io_rows = snapshot_update.disk_io_rows.clone();
                                         shared.smart_health_rows = snapshot_update.smart_health_rows.clone();
-                                        shared.log_stats = snapshot_update.log_stats.clone();
-                                        shared.logs_journal = snapshot_update.logs_journal.clone();
-                                        shared.logs_syslog = snapshot_update.logs_syslog.clone();
-                                        shared.logs_dmesg = snapshot_update.logs_dmesg.clone();
                                         shared.hardware = snapshot_update.hardware.clone();
 
                                         last_snapshot = Some(snapshot_update.clone());
@@ -241,7 +245,7 @@ impl Scheduler {
                     _ = visibility_rx.changed() => {
                         let is_visible = {
                             let val = visibility_rx.borrow_and_update();
-                            collector.is_visible(&val)
+                            collector.is_visible(*val)
                         };
                         if is_visible != current_is_visible {
                             current_is_visible = is_visible;
@@ -255,6 +259,7 @@ impl Scheduler {
                                 current_interval = new_interval;
                                 let mut new_timer = tokio::time::interval(current_interval);
                                 // Skip the immediate first tick of the new interval to prevent rapid-fire polling
+                                new_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                                 new_timer.tick().await;
                                 timer = new_timer;
                             }
@@ -270,9 +275,7 @@ impl Scheduler {
 mod tests {
     use super::*;
     use crate::collectors::provider::CommandProvider;
-    use crate::collectors::{
-        CollectorError, CollectorMeta, CollectorOutput, RefreshStrategy, Snapshot,
-    };
+    use crate::collectors::{CollectorError, CollectorMeta, CollectorOutput, Snapshot};
     use async_trait::async_trait;
     use std::time::Duration;
     use tokio::time::timeout;
@@ -286,13 +289,13 @@ mod tests {
         fn metadata(&self) -> CollectorMeta {
             CollectorMeta {
                 id: self.id,
-                name: self.id,
-                strategy: RefreshStrategy::Fixed(Duration::from_millis(10)),
-                priority: 1,
+                tab: Some(Tab::Cpu),
+                interval: Duration::from_millis(10),
             }
         }
         async fn collect(
             &self,
+            _: Tab,
             _: &dyn CommandProvider,
             _: Option<&Snapshot>,
         ) -> Result<CollectorOutput, CollectorError> {
@@ -331,15 +334,17 @@ mod tests {
         let visibility_tx = scheduler.visibility_tx.clone();
 
         let _handle = tokio::spawn(async move {
-            scheduler.run(snapshot, shutdown_token_clone).await;
+            scheduler
+                .run(snapshot, shutdown_token_clone, &["test".into()])
+                .await;
         });
 
         // Initially visible (Overview)
         let first = timeout(Duration::from_millis(100), output_rx.recv()).await;
         assert!(first.is_ok());
 
-        // Change visibility to something else (e.g. "Other")
-        visibility_tx.send("Other".to_string()).unwrap();
+        // Help hides the CPU collector.
+        visibility_tx.send(Tab::Help).unwrap();
 
         // Stable timer: changing interval no longer triggers an immediate tick.
         // It will just wait for the next scheduled tick (which is now 30s away).
@@ -349,8 +354,8 @@ mod tests {
             "Should timeout because interval is now 30s and stable"
         );
 
-        // Change back to visible ("test")
-        visibility_tx.send("test".to_string()).unwrap();
+        // Return to the collector’s tab.
+        visibility_tx.send(Tab::Cpu).unwrap();
         // Since we missed the fast ticks while invisible, and MissedTickBehavior is Delay,
         // it should tick relative to the switch time.
         let third = timeout(Duration::from_millis(100), output_rx.recv()).await;
@@ -373,13 +378,13 @@ mod tests {
             fn metadata(&self) -> CollectorMeta {
                 CollectorMeta {
                     id: "core",
-                    name: "core",
-                    strategy: RefreshStrategy::Fixed(Duration::from_millis(10)),
-                    priority: 1,
+                    tab: Some(Tab::Cpu),
+                    interval: Duration::from_millis(10),
                 }
             }
             async fn collect(
                 &self,
+                _: Tab,
                 _: &dyn CommandProvider,
                 _: Option<&Snapshot>,
             ) -> Result<CollectorOutput, CollectorError> {
@@ -394,13 +399,18 @@ mod tests {
         }
 
         scheduler.add_collector(Arc::new(MockCoreCollector));
-        let snapshot = Arc::new(RwLock::new(Snapshot::default()));
+        let snapshot = Arc::new(RwLock::new(Snapshot {
+            logs_journal: vec!["existing journal entry".into()],
+            ..Snapshot::default()
+        }));
         let snapshot_clone = snapshot.clone();
         let shutdown_token = CancellationToken::new();
         let shutdown_token_clone = shutdown_token.clone();
 
         let _handle = tokio::spawn(async move {
-            scheduler.run(snapshot_clone, shutdown_token_clone).await;
+            scheduler
+                .run(snapshot_clone, shutdown_token_clone, &[])
+                .await;
         });
 
         // Wait for first collector output
@@ -412,6 +422,7 @@ mod tests {
         {
             let shared = snapshot.read_recovered();
             assert_eq!(shared.hardware.cpu_model, "Mocked CPU");
+            assert_eq!(shared.logs_journal, ["existing journal entry"]);
         }
 
         shutdown_token.cancel();

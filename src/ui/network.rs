@@ -116,7 +116,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
     let filtered_connections: Vec<&collectors::netstat::ConnectionRow> =
         app.view_model.network.filtered_connections.iter().collect();
     let mut conn_state = TableState::default();
-    conn_state.select(Some(app.connection_scroll));
+    conn_state.select(app.selected_connection().map(|_| 0));
     frame.render_stateful_widget(
         connection_table(
             app,
@@ -149,7 +149,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
             sidebar[0],
         );
         frame.render_widget(open_ports_panel(app, snapshot), sidebar[1]);
-        frame.render_widget(network_tools_panel(app, snapshot), sidebar[2]);
+        frame.render_widget(network_tools_panel(app), sidebar[2]);
     }
 }
 
@@ -344,10 +344,10 @@ fn process_bandwidth_table(app: &App, rows: &[collectors::ProcessNetRow]) -> Tab
     .block(widgets::block(&app.theme, "Per-Process Bandwidth"))
 }
 
-fn network_tools_panel(app: &App, snapshot: &Snapshot) -> Paragraph<'static> {
+fn network_tools_panel(app: &App) -> Paragraph<'static> {
     let mut lines: Vec<Line> = Vec::new();
 
-    if let Some(conn) = app.selected_connection(snapshot) {
+    if let Some(conn) = app.selected_connection() {
         lines.push(Line::from(format!(
             "Selected: {}",
             collectors::truncate(&conn.remote, 42)

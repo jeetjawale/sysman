@@ -105,13 +105,6 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
 
     let mem_pct = collectors::percentage(snapshot.used_memory, snapshot.total_memory);
 
-    // Animate metric cards with pulsing effect when critical (TODO: wire up to gauge)
-    let _pulse_cpu = if app.animation_frame % 30 < 15 && snapshot.cpu_usage >= 85.0 {
-        widgets::pulse_opacity(app.animation_frame)
-    } else {
-        1.0
-    };
-
     frame.render_widget(
         widgets::gauge_card(
             &app.theme,

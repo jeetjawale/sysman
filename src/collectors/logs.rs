@@ -1,4 +1,5 @@
 use super::{CommandProvider, LogStats};
+use crate::app::Tab;
 use std::collections::HashMap;
 
 /// Returns true if a log line looks like an error.
@@ -15,7 +16,7 @@ pub fn is_error_line(line: &str) -> bool {
 /// Returns true if a log line looks like a warning.
 pub fn is_warning_line(line: &str) -> bool {
     let lower = line.to_ascii_lowercase();
-    lower.contains("warn") || lower.contains("warning")
+    lower.contains("warn")
 }
 
 pub async fn collect_log_stats(provider: &dyn CommandProvider) -> LogStats {
@@ -23,10 +24,13 @@ pub async fn collect_log_stats(provider: &dyn CommandProvider) -> LogStats {
     let syslog = collect_syslog_lines(provider, 100).await;
     let dmesg = collect_dmesg_lines(provider, 100).await;
 
-    let all_lines: Vec<_> = journal
-        .iter()
-        .chain(syslog.iter())
-        .chain(dmesg.iter())
+    summarize_logs(&journal, &syslog, &dmesg)
+}
+
+fn summarize_logs(journal: &[String], syslog: &[String], dmesg: &[String]) -> LogStats {
+    let all_lines: Vec<_> = [journal, syslog, dmesg]
+        .into_iter()
+        .flat_map(|lines| &lines[lines.len().saturating_sub(100)..])
         .collect();
 
     let mut error_count = 0;
@@ -164,14 +168,14 @@ impl super::Collector for LogsCollector {
     fn metadata(&self) -> super::CollectorMeta {
         super::CollectorMeta {
             id: "logs",
-            name: "Logs",
-            strategy: super::RefreshStrategy::Fixed(std::time::Duration::from_secs(3)),
-            priority: 30,
+            tab: Some(Tab::Logs),
+            interval: std::time::Duration::from_secs(3),
         }
     }
 
     async fn collect(
         &self,
+        _: Tab,
         provider: &dyn CommandProvider,
         previous: Option<&super::Snapshot>,
     ) -> Result<super::CollectorOutput, super::CollectorError> {
@@ -195,7 +199,7 @@ impl super::Collector for LogsCollector {
 
         let syslog = collect_syslog_lines(provider, 200).await;
         let dmesg = collect_dmesg_lines(provider, 200).await;
-        let stats = collect_log_stats(provider).await;
+        let stats = summarize_logs(&journal, &syslog, &dmesg);
 
         let payload = LogsPayload {
             journal,
@@ -209,10 +213,6 @@ impl super::Collector for LogsCollector {
             payload: Some(Box::new(payload) as Box<dyn std::any::Any + Send + Sync>),
             error: None,
         })
-    }
-
-    fn is_visible(&self, active_tab: &str) -> bool {
-        active_tab == "Logs" || active_tab == "Overview"
     }
 }
 

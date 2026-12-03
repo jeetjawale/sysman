@@ -1,4 +1,4 @@
-use crate::app::types::{DiskScanEvent, average_gpu_metric, is_error_line, push_history_value};
+use crate::app::types::{DiskScanEvent, average_gpu_metric, push_history_value};
 use crate::app::{App, HISTORY_CAPACITY, LogSourceFilter, NetworkInterfaceView, Snapshot, Tab};
 use crate::collectors::{self, RwLockExt};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -18,29 +18,6 @@ impl App {
                         .insert(output.collector_id.to_string(), err);
                 } else {
                     self.collector_errors.remove(output.collector_id);
-                }
-
-                if let Some(payload) = output.payload {
-                    match output.collector_id {
-                        "containers" => {
-                            if let Some(rows) = payload
-                                .downcast_ref::<Vec<crate::collectors::containers::ContainerRow>>()
-                            {
-                                let mut snapshot = self.snapshot.write_recovered();
-                                snapshot.containers = rows.clone();
-                            }
-                        }
-                        "systemd" => {
-                            if let Some(payload) =
-                                payload.downcast_ref::<crate::collectors::systemd::SystemdPayload>()
-                            {
-                                let mut snapshot = self.snapshot.write_recovered();
-                                snapshot.services = payload.rows.clone();
-                                snapshot.service_state_counts = payload.counts;
-                            }
-                        }
-                        _ => {}
-                    }
                 }
             }
         }
@@ -101,9 +78,6 @@ impl App {
         if self.active_tab == Tab::Services {
             self.refresh_selected_service_logs().await;
             self.refresh_selected_service_failure_details().await;
-        }
-        if self.active_tab == Tab::Logs || self.active_tab == Tab::Overview {
-            // Deprecated: logs are collected in background LogsCollector now
         }
         if self.active_tab == Tab::Processes {
             self.refresh_selected_process_details().await;
@@ -443,7 +417,7 @@ impl App {
             .iter()
             .chain(self.logs_syslog.iter())
             .chain(self.logs_dmesg.iter())
-            .filter(|line| is_error_line(line))
+            .filter(|line| collectors::logs::is_error_line(line))
             .count() as u32;
 
         if self.error_count_history.len() >= HISTORY_CAPACITY {
@@ -487,25 +461,13 @@ impl App {
         self.process_environ.clear();
         self.process_maps.clear();
 
-        let pid_res = {
-            let snapshot = self.snapshot.read_recovered();
-            if let Some(process) = self.selected_process(&snapshot) {
-                let pid_str = process.pid.clone();
-                match pid_str.parse::<u32>() {
-                    Ok(pid) => Ok((pid, pid_str)),
-                    Err(_) => Err("Unable to parse selected PID".to_string()),
-                }
-            } else {
-                return;
-            }
+        let Some(process) = self.selected_process() else {
+            return;
         };
-
-        let (pid, process_pid) = match pid_res {
-            Ok(val) => val,
-            Err(err) => {
-                self.process_detail_error = Some(err);
-                return;
-            }
+        let process_pid = process.pid.clone();
+        let Ok(pid) = process_pid.parse::<u32>() else {
+            self.process_detail_error = Some("Unable to parse selected PID".into());
+            return;
         };
 
         match collectors::procs::collect_open_files(pid, 8) {
@@ -688,22 +650,8 @@ impl App {
 
     pub(crate) fn notify_scheduler_visibility(&self) {
         if let Some(tx) = &self.scheduler_tx {
-            let label = match self.active_tab {
-                Tab::Overview => "Overview",
-                Tab::Cpu => "CPU",
-                Tab::Memory => "Memory",
-                Tab::Processes => "Processes",
-                Tab::Containers => "Containers",
-                Tab::Network => "Network",
-                Tab::Disk => "Disk",
-                Tab::Gpu => "GPU",
-                Tab::Services => "Services",
-                Tab::Logs => "Logs",
-                Tab::Hardware => "Hardware",
-                Tab::Help => "Help",
-            };
             let _ = tx.send(
-                crate::collectors::scheduler::ConfigCommand::UpdateVisibility(label.to_string()),
+                crate::collectors::scheduler::ConfigCommand::UpdateVisibility(self.active_tab),
             );
         }
     }

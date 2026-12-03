@@ -1,4 +1,4 @@
-use super::CommandProvider;
+use super::provider::{CommandProvider, command_exists};
 use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::fs;
@@ -504,13 +504,6 @@ fn collect_rocm_concise(
     } else {
         Some(devices)
     }
-}
-
-async fn command_exists(provider: &dyn CommandProvider, binary: &str) -> bool {
-    provider
-        .run("which", &[binary])
-        .await
-        .is_ok_and(|output| output.success)
 }
 
 fn read_process_name_by_pid(pid: u32) -> Option<String> {

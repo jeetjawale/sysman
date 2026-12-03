@@ -1,4 +1,4 @@
-use super::CommandProvider;
+use super::provider::{CommandProvider, command_exists};
 
 pub async fn collect_logged_in_users(provider: &dyn CommandProvider) -> Vec<String> {
     if !command_exists(provider, "who").await {
@@ -69,13 +69,6 @@ pub async fn collect_ssh_sessions(provider: &dyn CommandProvider) -> Vec<String>
     }
 
     rows
-}
-
-async fn command_exists(provider: &dyn CommandProvider, binary: &str) -> bool {
-    provider
-        .run("which", &[binary])
-        .await
-        .is_ok_and(|output| output.success)
 }
 
 #[cfg(test)]

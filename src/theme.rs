@@ -57,7 +57,7 @@ pub fn default_theme() -> Theme {
 
 pub fn parse_color(hex: &str) -> Result<Color, String> {
     let hex = hex.trim_start_matches('#');
-    if hex.len() != 6 {
+    if hex.len() != 6 || !hex.is_ascii() {
         return Err("Hex color must be 6 characters (e.g. #FFFFFF)".into());
     }
     let r = u8::from_str_radix(&hex[0..2], 16).map_err(|e| e.to_string())?;

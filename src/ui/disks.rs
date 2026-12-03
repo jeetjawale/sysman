@@ -10,19 +10,6 @@ use ratatui::{
 };
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
-    // Rebuild disk label cache early to avoid Box::leak
-    let labels: Vec<String> = snapshot
-        .disks
-        .iter()
-        .take(5)
-        .map(|d| {
-            let name = d.mount.rsplit('/').next().unwrap_or(&d.mount);
-            collectors::truncate(name, 12)
-        })
-        .collect();
-    app.disk_chart_labels.clear();
-    app.disk_chart_labels.extend(labels);
-
     // Safety: clamp scroll index
     let disk_count = snapshot.disks.len();
     if app.disk_scroll >= disk_count && disk_count > 0 {
@@ -77,9 +64,16 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, snapshot: &Snapshot) {
     frame.render_widget(disk_smart_panel(app, snapshot), sidebar[3]);
     frame.render_widget(disk_inode_panel(app, snapshot), sidebar[4]);
 
-    // Build disk usage barchart using cached labels
-    let disk_data: Vec<(&str, u64)> = app
-        .disk_chart_labels
+    let labels: Vec<String> = snapshot
+        .disks
+        .iter()
+        .take(5)
+        .map(|d| {
+            let name = d.mount.rsplit('/').next().unwrap_or(&d.mount);
+            collectors::truncate(name, 12)
+        })
+        .collect();
+    let disk_data: Vec<(&str, u64)> = labels
         .iter()
         .zip(snapshot.disks.iter().take(5))
         .map(|(label, d): (&String, &DiskRow)| (label.as_str(), (d.usage.round() as u64).min(100)))

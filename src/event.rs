@@ -14,17 +14,13 @@ impl App {
                     let action = dialog.action.clone();
                     self.overlay.confirmation = None;
                     match action {
-                        ConfirmationAction::KillProcess {
-                            pids,
-                            name: _,
-                            force,
-                        } => {
+                        ConfirmationAction::KillProcess { pids, force } => {
                             self.kill_processes_confirmed(pids, force).await;
                         }
-                        ConfirmationAction::KillConnection { local, remote } => {
-                            self.kill_connection_confirmed(local, remote).await;
+                        ConfirmationAction::KillConnection(conn) => {
+                            self.kill_connection_confirmed(conn).await;
                         }
-                        ConfirmationAction::StopService { services, name: _ } => {
+                        ConfirmationAction::StopService { services } => {
                             self.stop_services_confirmed(services).await;
                         }
                     }
@@ -383,8 +379,7 @@ impl App {
             }
             KeyCode::Char(' ') => {
                 if self.active_tab == Tab::Processes {
-                    let snapshot = self.snapshot.read_recovered();
-                    if let Some(process) = self.selected_process(&snapshot) {
+                    if let Some(process) = self.selected_process() {
                         let pid = process.pid.clone();
                         if self.selection.selected_pids.contains(&pid) {
                             self.selection.selected_pids.remove(&pid);

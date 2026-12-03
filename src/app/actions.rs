@@ -2,17 +2,19 @@ use crate::app::App;
 use crate::collectors::{self, RwLockExt};
 
 impl App {
+    fn target_pids(&self) -> Vec<String> {
+        if self.selection.selected_pids.is_empty() {
+            self.selected_process()
+                .map(|p| p.pid.clone())
+                .into_iter()
+                .collect()
+        } else {
+            self.selection.selected_pids.iter().cloned().collect()
+        }
+    }
+
     pub(crate) async fn confirm_kill_selected_process(&mut self, force: bool) {
-        let targets: Vec<String> = {
-            let snapshot = self.snapshot.read_recovered();
-            if !self.selection.selected_pids.is_empty() {
-                self.selection.selected_pids.iter().cloned().collect()
-            } else if let Some(process) = self.selected_process(&snapshot) {
-                vec![process.pid.clone()]
-            } else {
-                Vec::new()
-            }
-        };
+        let targets = self.target_pids();
 
         if targets.is_empty() {
             self.status_line = "No process selected".into();
@@ -36,7 +38,6 @@ impl App {
             message: format!("Send {action_name} to {name}?"),
             action: crate::app::ConfirmationAction::KillProcess {
                 pids: targets,
-                name,
                 force,
             },
         });
@@ -71,16 +72,7 @@ impl App {
     }
 
     pub(crate) async fn apply_renice_selected(&mut self) {
-        let targets: Vec<String> = {
-            let snapshot = self.snapshot.read_recovered();
-            if !self.selection.selected_pids.is_empty() {
-                self.selection.selected_pids.iter().cloned().collect()
-            } else if let Some(process) = self.selected_process(&snapshot) {
-                vec![process.pid.clone()]
-            } else {
-                Vec::new()
-            }
-        };
+        let targets = self.target_pids();
 
         if targets.is_empty() {
             self.status_line = "No process selected".into();
@@ -132,17 +124,8 @@ impl App {
             return;
         }
 
-        let (targets, cpu_cores) = {
-            let snapshot = self.snapshot.read_recovered();
-            let pids: Vec<String> = if !self.selection.selected_pids.is_empty() {
-                self.selection.selected_pids.iter().cloned().collect()
-            } else if let Some(process) = self.selected_process(&snapshot) {
-                vec![process.pid.clone()]
-            } else {
-                Vec::new()
-            };
-            (pids, snapshot.cpu_cores)
-        };
+        let targets = self.target_pids();
+        let cpu_cores = self.snapshot.read_recovered().cpu_cores;
 
         if targets.is_empty() {
             self.status_line = "No process selected".into();
@@ -189,34 +172,18 @@ impl App {
     }
 
     pub(crate) async fn confirm_kill_selected_connection(&mut self) {
-        let conn = {
-            let snapshot = self.snapshot.read_recovered();
-            self.selected_connection(&snapshot).cloned()
-        };
-        let Some(conn) = conn else {
+        let Some(conn) = self.selected_connection().cloned() else {
             self.status_line = "No connection selected".into();
             return;
         };
 
         self.overlay.confirmation = Some(crate::app::ConfirmationDialog {
             message: format!("Terminate connection: {} -> {}?", conn.local, conn.remote),
-            action: crate::app::ConfirmationAction::KillConnection {
-                local: conn.local.clone(),
-                remote: conn.remote.clone(),
-            },
+            action: crate::app::ConfirmationAction::KillConnection(conn),
         });
     }
 
-    pub(crate) async fn kill_connection_confirmed(&mut self, _local: String, _remote: String) {
-        let conn = {
-            let snapshot = self.snapshot.read_recovered();
-            self.selected_connection(&snapshot).cloned()
-        };
-        let Some(conn) = conn else {
-            self.status_line = "No connection selected".into();
-            return;
-        };
-
+    pub(crate) async fn kill_connection_confirmed(&mut self, conn: collectors::ConnectionRow) {
         match collectors::netstat::kill_connection(self.provider.as_ref(), &conn).await {
             Ok(msg) => {
                 self.status_line = msg;
@@ -229,11 +196,7 @@ impl App {
     }
 
     pub(crate) async fn block_selected_remote_ip(&mut self) {
-        let conn = {
-            let snapshot = self.snapshot.read_recovered();
-            self.selected_connection(&snapshot).cloned()
-        };
-        let Some(conn) = conn else {
+        let Some(conn) = self.selected_connection().cloned() else {
             self.status_line = "No connection selected".into();
             return;
         };
@@ -411,10 +374,7 @@ impl App {
 
         self.overlay.confirmation = Some(crate::app::ConfirmationDialog {
             message: format!("Stop service: {name}?"),
-            action: crate::app::ConfirmationAction::StopService {
-                services: targets,
-                name,
-            },
+            action: crate::app::ConfirmationAction::StopService { services: targets },
         });
     }
 

@@ -1,3 +1,4 @@
+use crate::app::Tab;
 pub mod containers;
 pub mod gpu;
 pub mod host;
@@ -17,8 +18,7 @@ pub mod users;
 pub use host::{CpuRuntimeInfo, GpuRuntimeInfo, HardwareInfo, MemoryRuntimeInfo};
 pub use netstat::{ConnectionRow, ProcessNetRow};
 pub use plugin::{
-    Collector, CollectorError, CollectorMeta, CollectorOutput, DiagnosticInfo, RefreshStrategy,
-    interpret_error,
+    Collector, CollectorError, CollectorMeta, CollectorOutput, DiagnosticInfo, interpret_error,
 };
 pub use procs::ProcessRow;
 pub use provider::{CommandProvider, RealProvider};
@@ -26,10 +26,10 @@ pub use scheduler::Scheduler;
 pub use storage::{DiskIoCounters, DiskIoRow, DiskRow, SmartHealthRow};
 pub use systemd::{ServiceFailureDetails, ServiceRow, ServiceStateCounts, ServiceSummary};
 
-use crate::cli::{ProcessSort, ServiceState};
+use crate::cli::ProcessSort;
 use anyhow::Result;
 use std::collections::HashMap;
-use sysinfo::{ProcessesToUpdate, System};
+use sysinfo::System;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CollectionFilter {
@@ -93,7 +93,6 @@ pub struct LogStats {
 pub async fn collect_snapshot(
     sys: &mut System,
     provider: &dyn CommandProvider,
-    _service_state: ServiceState,
     process_limit: usize,
     filter: CollectionFilter,
     previous: Option<&Snapshot>,
@@ -103,8 +102,6 @@ pub async fn collect_snapshot(
     elapsed: f64,
 ) -> Result<Snapshot> {
     sys.refresh_all();
-    sys.refresh_processes(ProcessesToUpdate::All, true);
-    sys.refresh_cpu_usage();
 
     let should_collect_disks = filter.slow_lane
         || filter.active_tab == crate::app::Tab::Disk
@@ -149,18 +146,6 @@ pub async fn collect_snapshot(
     };
     *network_process_counters = new_net_counters;
 
-    let services = previous.map(|p| p.services.clone()).unwrap_or_default();
-    let service_summary = if cfg!(target_os = "linux") {
-        previous.and_then(|p| p.service_summary)
-    } else {
-        None
-    };
-    let service_state_counts = if cfg!(target_os = "linux") {
-        previous.and_then(|p| p.service_state_counts)
-    } else {
-        None
-    };
-
     let should_collect_hardware =
         filter.slow_lane || filter.active_tab == crate::app::Tab::Hardware;
     let hardware = if should_collect_hardware {
@@ -175,13 +160,6 @@ pub async fn collect_snapshot(
     } else {
         previous.map(|p| p.gpu_runtime.clone()).unwrap_or_default()
     };
-
-    let containers = previous.map(|p| p.containers.clone()).unwrap_or_default();
-
-    let log_stats = previous.map(|p| p.log_stats.clone()).unwrap_or_default();
-    let logs_journal = previous.map(|p| p.logs_journal.clone()).unwrap_or_default();
-    let logs_syslog = previous.map(|p| p.logs_syslog.clone()).unwrap_or_default();
-    let logs_dmesg = previous.map(|p| p.logs_dmesg.clone()).unwrap_or_default();
 
     let load = System::load_average();
 
@@ -211,14 +189,7 @@ pub async fn collect_snapshot(
         network_process_rows,
         disk_io_rows,
         smart_health_rows,
-        services,
-        service_summary,
-        service_state_counts,
-        containers,
-        log_stats,
-        logs_journal,
-        logs_syslog,
-        logs_dmesg,
+        ..Snapshot::default()
     })
 }
 
@@ -253,14 +224,14 @@ impl Collector for CoreCollector {
     fn metadata(&self) -> CollectorMeta {
         CollectorMeta {
             id: "core",
-            name: "Core Metrics",
-            strategy: RefreshStrategy::Fixed(std::time::Duration::from_secs(1)),
-            priority: 1,
+            tab: None,
+            interval: std::time::Duration::from_secs(1),
         }
     }
 
     async fn collect(
         &self,
+        active_tab: Tab,
         provider: &dyn CommandProvider,
         previous: Option<&Snapshot>,
     ) -> Result<CollectorOutput, CollectorError> {
@@ -280,13 +251,12 @@ impl Collector for CoreCollector {
         let filter = CollectionFilter {
             medium_lane: true, // Core metrics are collected every tick
             slow_lane: true,
-            active_tab: crate::app::Tab::Overview, // Default to Overview for background collection
+            active_tab,
         };
 
         let snapshot = collect_snapshot(
             &mut sys,
             provider,
-            ServiceState::All,
             200,
             filter,
             previous,
@@ -303,11 +273,6 @@ impl Collector for CoreCollector {
             payload: Some(Box::new(snapshot)),
             error: None,
         })
-    }
-
-    fn is_visible(&self, _active_tab: &str) -> bool {
-        // Core collector is always "visible" because it gathers essential background data
-        true
     }
 }
 
@@ -421,9 +386,9 @@ mod tests {
         let collector = CoreCollector::new();
         let meta = collector.metadata();
         assert_eq!(meta.id, "core");
-        assert_eq!(meta.priority, 1);
-        assert!(collector.is_visible("Overview"));
-        assert!(collector.is_visible("Any Tab"));
+        assert_eq!(meta.interval, std::time::Duration::from_secs(1));
+        assert!(collector.is_visible(Tab::Overview));
+        assert!(collector.is_visible(Tab::Network));
     }
 
     #[tokio::test]
@@ -463,30 +428,11 @@ mod tests {
         );
 
         let provider = MockProvider { responses };
-        let mut sys = System::new_all();
-        let mut cache = procs::ProcessCache::new();
-        let mut net_counters = HashMap::new();
-        let mut disk_counters = DiskIoCounters::default();
-        let filter = CollectionFilter {
-            medium_lane: true,
-            slow_lane: true,
-            active_tab: crate::app::Tab::Network, // Key: Enable network collection
-        };
-
-        let snapshot = collect_snapshot(
-            &mut sys,
-            &provider,
-            ServiceState::All,
-            200,
-            filter,
-            None,
-            &mut cache,
-            &mut net_counters,
-            &mut disk_counters,
-            1.0,
-        )
-        .await
-        .expect("Snapshot collection failed");
+        let output = CoreCollector::new()
+            .collect(Tab::Network, &provider, None)
+            .await
+            .expect("Network tab collection failed");
+        let snapshot = output.payload.unwrap().downcast::<Snapshot>().unwrap();
 
         // Verify async fields
         assert!(!snapshot.connections.is_empty());

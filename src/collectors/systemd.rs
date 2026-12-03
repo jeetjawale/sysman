@@ -1,3 +1,4 @@
+use crate::app::Tab;
 use crate::cli::ServiceState;
 use crate::collectors::CommandProvider;
 use anyhow::{Result, anyhow, bail};
@@ -10,6 +11,16 @@ pub struct ServiceRow {
     pub name: String,
     pub active: String,
     pub sub: String,
+}
+
+impl ServiceRow {
+    pub fn matches(&self, state: ServiceState) -> bool {
+        match state {
+            ServiceState::Running => self.active == "active" && self.sub == "running",
+            ServiceState::Failed => self.active == "failed",
+            ServiceState::All => true,
+        }
+    }
 }
 
 /// Aggregate service counts.
@@ -67,11 +78,7 @@ pub async fn collect_services(
     let mut services: Vec<ServiceRow> = lines
         .lines()
         .filter_map(parse_service_line)
-        .filter(|service| match state {
-            ServiceState::Running => service.active == "active" && service.sub == "running",
-            ServiceState::Failed => service.active == "failed",
-            ServiceState::All => true,
-        })
+        .filter(|service| service.matches(state))
         .collect();
 
     services.sort_by(|a, b| {
@@ -86,13 +93,25 @@ pub async fn collect_services(
 }
 
 pub async fn count_service_states(provider: &dyn CommandProvider) -> Result<ServiceStateCounts> {
-    Ok(ServiceStateCounts {
-        running: count_services_by_state(provider, "running").await?,
-        failed: count_services_by_state(provider, "failed").await?,
-        inactive: count_services_by_state(provider, "inactive").await?,
-        activating: count_services_by_state(provider, "activating").await?,
-        deactivating: count_services_by_state(provider, "deactivating").await?,
-    })
+    let services = collect_services(provider, ServiceState::All, usize::MAX).await?;
+    Ok(ServiceStateCounts::from_services(&services))
+}
+
+impl ServiceStateCounts {
+    fn from_services(services: &[ServiceRow]) -> Self {
+        let mut counts = Self::default();
+        for service in services {
+            match service.active.as_str() {
+                "active" if service.sub == "running" => counts.running += 1,
+                "failed" => counts.failed += 1,
+                "inactive" => counts.inactive += 1,
+                "activating" => counts.activating += 1,
+                "deactivating" => counts.deactivating += 1,
+                _ => {}
+            }
+        }
+        counts
+    }
 }
 
 /// Ensure we're on a Linux host with systemd.
@@ -241,39 +260,15 @@ pub async fn collect_service_failure_details(
 }
 
 fn parse_service_line(line: &str) -> Option<ServiceRow> {
-    if line.trim().is_empty() {
-        return None;
-    }
-    let cols: Vec<&str> = line.split_whitespace().collect();
-    if cols.len() < 4 {
-        return None;
-    }
+    let line = line.trim_start().trim_start_matches('●');
+    let mut cols = line.split_whitespace();
+    let name = cols.next()?;
+    let _load = cols.next()?;
     Some(ServiceRow {
-        name: cols[0].to_string(),
-        active: cols[2].to_string(),
-        sub: cols[3].to_string(),
+        name: name.into(),
+        active: cols.next()?.into(),
+        sub: cols.next()?.into(),
     })
-}
-
-fn count_nonempty_lines(text: &str) -> usize {
-    text.lines().filter(|line| !line.trim().is_empty()).count()
-}
-
-async fn count_services_by_state(provider: &dyn CommandProvider, state: &str) -> Result<usize> {
-    let output = run_systemctl(
-        provider,
-        &[
-            "list-units",
-            "--type=service",
-            "--state",
-            state,
-            "--all",
-            "--no-legend",
-            "--no-pager",
-        ],
-    )
-    .await?;
-    Ok(count_nonempty_lines(&output))
 }
 
 #[derive(PartialEq)]
@@ -289,30 +284,25 @@ impl crate::collectors::Collector for SystemdCollector {
     fn metadata(&self) -> crate::collectors::CollectorMeta {
         crate::collectors::CollectorMeta {
             id: "systemd",
-            name: "Systemd",
-            strategy: crate::collectors::RefreshStrategy::Fixed(std::time::Duration::from_secs(2)),
-            priority: 20,
+            tab: Some(Tab::Services),
+            interval: std::time::Duration::from_secs(2),
         }
     }
 
     async fn collect(
         &self,
+        _: Tab,
         provider: &dyn crate::collectors::CommandProvider,
         previous: Option<&crate::collectors::Snapshot>,
     ) -> Result<crate::collectors::CollectorOutput, crate::collectors::CollectorError> {
-        let rows_res = collect_services(provider, crate::cli::ServiceState::Running, 50).await;
-        let counts_res = count_service_states(provider).await;
-
-        let error = if let Err(ref e) = rows_res {
-            Some(e.to_string())
-        } else if let Err(ref e) = counts_res {
-            Some(e.to_string())
-        } else {
-            None
-        };
-
-        let rows = rows_res.unwrap_or_default();
-        let counts = counts_res.ok();
+        let (rows, counts, error) =
+            match collect_services(provider, ServiceState::All, usize::MAX).await {
+                Ok(rows) => {
+                    let counts = ServiceStateCounts::from_services(&rows);
+                    (rows, Some(counts), None)
+                }
+                Err(error) => (Vec::new(), None, Some(error.to_string())),
+            };
 
         let payload = if let Some(prev) = previous
             && prev.services == rows
@@ -329,9 +319,5 @@ impl crate::collectors::Collector for SystemdCollector {
             payload,
             error,
         })
-    }
-
-    fn is_visible(&self, active_tab: &str) -> bool {
-        active_tab == "Services" || active_tab == "Overview"
     }
 }

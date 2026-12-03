@@ -6,6 +6,13 @@ pub trait CommandProvider: Send + Sync {
     async fn run(&self, command: &str, args: &[&str]) -> Result<CommandOutput>;
 }
 
+pub(super) async fn command_exists(provider: &dyn CommandProvider, binary: &str) -> bool {
+    provider
+        .run("which", &[binary])
+        .await
+        .is_ok_and(|output| output.success)
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct CommandOutput {
     pub stdout: String,

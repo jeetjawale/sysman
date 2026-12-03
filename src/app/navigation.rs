@@ -1,11 +1,9 @@
 use crate::app::{
-    App, ConnectionStateFilter, LogLevelFilter, LogSourceFilter, ProcessViewMode, ProcessViewRow,
-    Tab,
+    App, ConnectionStateFilter, LogLevelFilter, LogSourceFilter, ProcessViewMode, Tab,
 };
 use crate::cli::{ProcessSort, ServiceState};
 use crate::collectors::{ConnectionRow, ProcessRow, RwLockExt, Snapshot};
 use regex::Regex;
-use std::collections::{HashMap, HashSet};
 
 impl App {
     pub(crate) fn cycle_process_sort(&mut self) {
@@ -27,6 +25,7 @@ impl App {
             ProcessViewMode::Container => ProcessViewMode::Flat,
         };
         self.process_scroll = 0;
+        self.update_view_model();
         self.refresh_selected_process_details().await;
     }
 
@@ -35,64 +34,47 @@ impl App {
             return;
         }
 
-        let selected_pid;
-        let found_index;
-        let rows_len;
-
-        if increase {
-            self.process_tree_depth = self.process_tree_depth.saturating_add(1);
+        let processes = &self.view_model.processes;
+        let mut selected_index = self.process_scroll;
+        let new_depth = if increase {
+            self.process_tree_depth.saturating_add(1)
         } else {
-            self.process_tree_depth = self.process_tree_depth.saturating_sub(1);
-        }
-
+            let visible_depth = processes.flat_depths.iter().copied().max().unwrap_or(0);
+            self.process_tree_depth.min(visible_depth).saturating_sub(1)
+        };
+        // When collapsing the selected branch, keep its closest visible ancestor.
+        while selected_index > 0
+            && processes
+                .flat_depths
+                .get(selected_index)
+                .is_some_and(|&d| d > new_depth)
         {
-            let snapshot = self.snapshot.read_recovered();
-            selected_pid = self.selected_process(&snapshot).map(|p| p.pid.clone());
-
-            let rows = self.process_view_rows(&snapshot);
-            rows_len = rows.len();
-
-            if let Some(pid) = &selected_pid {
-                let mut current_search_pid = Some(pid.clone());
-                let mut tmp_found_index = None;
-                while let Some(search_pid) = current_search_pid.take() {
-                    if let Some(idx) = rows.iter().position(|r| r.process.pid == search_pid) {
-                        tmp_found_index = Some(idx);
-                        break;
-                    } else {
-                        if let Some(parent_pid) = snapshot
-                            .processes
-                            .iter()
-                            .find(|p| p.pid == search_pid)
-                            .and_then(|p| p.parent_pid.clone())
-                        {
-                            current_search_pid = Some(parent_pid);
-                        }
-                    }
-                }
-                found_index = tmp_found_index;
-            } else {
-                found_index = None;
-            }
+            selected_index -= 1;
         }
-
-        if let Some(idx) = found_index {
-            self.process_scroll = idx;
-        } else {
-            self.process_scroll = self.process_scroll.min(rows_len.saturating_sub(1));
+        let selected_pid = processes
+            .flat_rows
+            .get(selected_index)
+            .map(|p| p.pid.clone());
+        self.process_tree_depth = new_depth;
+        self.update_view_model();
+        if let Some(pid) = selected_pid
+            && let Some(index) = self
+                .view_model
+                .processes
+                .flat_rows
+                .iter()
+                .position(|p| p.pid == pid)
+        {
+            self.process_scroll = index;
         }
-
         self.refresh_selected_process_details().await;
     }
 
     pub(crate) async fn set_tab(&mut self, tab: Tab) {
-        let from = self.active_tab;
-        if from == tab {
+        if self.active_tab == tab {
             return;
         }
         self.active_tab = tab;
-        self.tab_transition = Some((from, self.animation_frame));
-        self.anim_manager.start("tab_slide", 0.0, 1.0, 200);
 
         match tab {
             Tab::Services => {
@@ -150,11 +132,7 @@ impl App {
     pub(crate) async fn scroll_down(&mut self) {
         match self.active_tab {
             Tab::Processes => {
-                let max_scroll = {
-                    let snapshot = self.snapshot.read_recovered();
-                    self.process_view_rows(&snapshot).len()
-                }
-                .saturating_sub(1);
+                let max_scroll = self.view_model.processes.flat_rows.len().saturating_sub(1);
                 self.process_scroll = (self.process_scroll + 1).min(max_scroll);
                 self.refresh_selected_process_details().await;
             }
@@ -168,11 +146,12 @@ impl App {
                 self.container_scroll = (self.container_scroll + 1).min(max_scroll);
             }
             Tab::Network => {
-                let max_scroll = {
-                    let snapshot = self.snapshot.read_recovered();
-                    self.filtered_connections(&snapshot).len()
-                }
-                .saturating_sub(1);
+                let max_scroll = self
+                    .view_model
+                    .network
+                    .filtered_connections
+                    .len()
+                    .saturating_sub(1);
                 self.connection_scroll = (self.connection_scroll + 1).min(max_scroll);
             }
             Tab::Disk => {
@@ -181,10 +160,8 @@ impl App {
             }
             Tab::Services => {
                 let max_scroll = self
-                    .snapshot
-                    .read_recovered()
-                    .services
-                    .len()
+                    .visible_services(&self.snapshot.read_recovered())
+                    .count()
                     .saturating_sub(1);
                 self.service_scroll = (self.service_scroll + 1).min(max_scroll);
                 self.refresh_selected_service_logs().await;
@@ -245,11 +222,7 @@ impl App {
     pub(crate) async fn scroll_bottom(&mut self) {
         match self.active_tab {
             Tab::Processes => {
-                let max_scroll = {
-                    let snapshot = self.snapshot.read_recovered();
-                    self.process_view_rows(&snapshot).len()
-                }
-                .saturating_sub(1);
+                let max_scroll = self.view_model.processes.flat_rows.len().saturating_sub(1);
                 self.process_scroll = max_scroll;
                 self.refresh_selected_process_details().await;
             }
@@ -266,7 +239,9 @@ impl App {
                 self.disk_scroll = len.saturating_sub(1);
             }
             Tab::Services => {
-                let len = self.snapshot.read_recovered().services.len();
+                let len = self
+                    .visible_services(&self.snapshot.read_recovered())
+                    .count();
                 self.service_scroll = len.saturating_sub(1);
                 self.refresh_selected_service_logs().await;
                 self.refresh_selected_service_failure_details().await;
@@ -279,174 +254,8 @@ impl App {
         }
     }
 
-    pub(crate) fn filtered_processes<'a>(&'a self, snapshot: &'a Snapshot) -> Vec<&'a ProcessRow> {
-        if self.process_filter.trim().is_empty() {
-            return snapshot.processes.iter().collect();
-        }
-
-        let needle = self.process_filter.to_lowercase();
-        snapshot
-            .processes
-            .iter()
-            .filter(|process| process.name.to_lowercase().contains(&needle))
-            .collect()
-    }
-
-    pub(crate) fn process_view_rows<'a>(
-        &'a self,
-        snapshot: &'a Snapshot,
-    ) -> Vec<ProcessViewRow<'a>> {
-        let mut filtered = self.filtered_processes(snapshot);
-        match self.process_view {
-            ProcessViewMode::Flat => {
-                Self::sort_processes_slice(&mut filtered, self.process_sort);
-                filtered
-                    .into_iter()
-                    .map(|process| ProcessViewRow { process, depth: 0 })
-                    .collect()
-            }
-            ProcessViewMode::User => {
-                let mut grouped = filtered;
-                let mut user_cpu = HashMap::new();
-                for p in &grouped {
-                    *user_cpu.entry(p.user.clone()).or_insert(0.0) += p.cpu;
-                }
-                grouped.sort_by(|a, b| {
-                    let a_total = user_cpu.get(&a.user).unwrap_or(&0.0);
-                    let b_total = user_cpu.get(&b.user).unwrap_or(&0.0);
-                    b_total
-                        .total_cmp(a_total)
-                        .then_with(|| a.user.cmp(&b.user))
-                        .then_with(|| b.cpu.total_cmp(&a.cpu))
-                        .then_with(|| a.name.cmp(&b.name))
-                });
-                grouped
-                    .into_iter()
-                    .map(|process| ProcessViewRow { process, depth: 0 })
-                    .collect()
-            }
-            ProcessViewMode::Service => {
-                let mut grouped = filtered;
-                let mut service_cpu = HashMap::new();
-                for p in &grouped {
-                    *service_cpu.entry(p.service_group.clone()).or_insert(0.0) += p.cpu;
-                }
-                grouped.sort_by(|a, b| {
-                    let a_total = service_cpu.get(&a.service_group).unwrap_or(&0.0);
-                    let b_total = service_cpu.get(&b.service_group).unwrap_or(&0.0);
-                    b_total
-                        .total_cmp(a_total)
-                        .then_with(|| a.service_group.cmp(&b.service_group))
-                        .then_with(|| b.cpu.total_cmp(&a.cpu))
-                        .then_with(|| a.name.cmp(&b.name))
-                });
-                grouped
-                    .into_iter()
-                    .map(|process| ProcessViewRow { process, depth: 0 })
-                    .collect()
-            }
-            ProcessViewMode::Container => {
-                let mut grouped = filtered;
-                let mut container_cpu = HashMap::new();
-                for p in &grouped {
-                    *container_cpu
-                        .entry(p.container_group.clone())
-                        .or_insert(0.0) += p.cpu;
-                }
-                grouped.sort_by(|a, b| {
-                    let a_total = container_cpu.get(&a.container_group).unwrap_or(&0.0);
-                    let b_total = container_cpu.get(&b.container_group).unwrap_or(&0.0);
-                    b_total
-                        .total_cmp(a_total)
-                        .then_with(|| a.container_group.cmp(&b.container_group))
-                        .then_with(|| b.cpu.total_cmp(&a.cpu))
-                        .then_with(|| a.name.cmp(&b.name))
-                });
-                grouped
-                    .into_iter()
-                    .map(|process| ProcessViewRow { process, depth: 0 })
-                    .collect()
-            }
-            ProcessViewMode::Tree => self.process_tree_rows(filtered),
-        }
-    }
-
-    fn process_tree_rows<'a>(&'a self, filtered: Vec<&'a ProcessRow>) -> Vec<ProcessViewRow<'a>> {
-        fn visit<'a>(
-            process: &'a ProcessRow,
-            depth: usize,
-            out: &mut Vec<ProcessViewRow<'a>>,
-            children: &HashMap<String, Vec<&'a ProcessRow>>,
-            visited: &mut HashSet<String>,
-            sort: ProcessSort,
-            max_depth: usize,
-        ) {
-            if !visited.insert(process.pid.clone()) {
-                return;
-            }
-            if depth <= max_depth {
-                out.push(ProcessViewRow { process, depth });
-                if let Some(kids) = children.get(&process.pid) {
-                    let mut ordered = kids.clone();
-                    App::sort_processes_slice(&mut ordered, sort);
-                    for child in ordered {
-                        visit(child, depth + 1, out, children, visited, sort, max_depth);
-                    }
-                }
-            }
-        }
-
-        let mut children: HashMap<String, Vec<&ProcessRow>> = HashMap::new();
-        let mut known_pids = HashSet::new();
-        for process in &filtered {
-            known_pids.insert(process.pid.clone());
-        }
-        for process in &filtered {
-            if let Some(parent) = &process.parent_pid {
-                children.entry(parent.clone()).or_default().push(*process);
-            }
-        }
-
-        let mut roots: Vec<&ProcessRow> = filtered
-            .iter()
-            .copied()
-            .filter(|process| match &process.parent_pid {
-                Some(parent) => !known_pids.contains(parent),
-                None => true,
-            })
-            .collect();
-        Self::sort_processes_slice(&mut roots, self.process_sort);
-
-        let mut out = Vec::with_capacity(filtered.len());
-        let mut visited = HashSet::new();
-        for root in roots {
-            visit(
-                root,
-                0,
-                &mut out,
-                &children,
-                &mut visited,
-                self.process_sort,
-                self.process_tree_depth,
-            );
-        }
-
-        for process in filtered {
-            if visited.insert(process.pid.clone()) {
-                out.push(ProcessViewRow { process, depth: 0 });
-            }
-        }
-
-        out
-    }
-
-    pub(crate) fn selected_process<'a>(&'a self, snapshot: &'a Snapshot) -> Option<&'a ProcessRow> {
-        let rows = self.process_view_rows(snapshot);
-        if rows.is_empty() {
-            return None;
-        }
-        let index = self.process_scroll.min(rows.len().saturating_sub(1));
-        rows.get(index).map(|row| row.process)
+    pub(crate) fn selected_process(&self) -> Option<&ProcessRow> {
+        self.view_model.processes.flat_rows.get(self.process_scroll)
     }
 
     pub(crate) fn process_view_label(&self) -> &'static str {
@@ -468,27 +277,11 @@ impl App {
         }
     }
 
-    pub(crate) fn selected_connection<'a>(
-        &self,
-        snapshot: &'a Snapshot,
-    ) -> Option<&'a ConnectionRow> {
-        let filtered = self.filtered_connections(snapshot);
-        if filtered.is_empty() {
-            return None;
-        }
-        let index = self.connection_scroll.min(filtered.len().saturating_sub(1));
-        filtered.get(index).copied()
-    }
-
-    pub(crate) fn filtered_connections<'a>(
-        &self,
-        snapshot: &'a Snapshot,
-    ) -> Vec<&'a ConnectionRow> {
-        snapshot
-            .connections
-            .iter()
-            .filter(|conn| self.connection_matches(conn))
-            .collect()
+    pub(crate) fn selected_connection(&self) -> Option<&ConnectionRow> {
+        self.view_model
+            .network
+            .filtered_connections
+            .get(self.connection_scroll)
     }
 
     pub(crate) fn connection_state_filter_label(&self) -> &'static str {
@@ -512,39 +305,21 @@ impl App {
         self.connection_scroll = 0;
     }
 
-    fn connection_matches(&self, conn: &ConnectionRow) -> bool {
-        match self.connection_state_filter {
-            ConnectionStateFilter::All => true,
-            ConnectionStateFilter::Established => {
-                matches!(conn.state.as_str(), "ESTAB" | "ESTABLISHED")
-            }
-            ConnectionStateFilter::Listen => conn.state == "LISTEN",
-            ConnectionStateFilter::Closing => matches!(
-                conn.state.as_str(),
-                "TIME_WAIT"
-                    | "CLOSE_WAIT"
-                    | "CLOSING"
-                    | "SYN-SENT"
-                    | "SYN-RECV"
-                    | "FIN-WAIT-1"
-                    | "FIN-WAIT-2"
-                    | "LAST_ACK"
-                    | "CLOSED"
-            ),
-            ConnectionStateFilter::Suspicious => conn.suspicious.is_some(),
-        }
+    pub(crate) fn visible_services<'a>(
+        &self,
+        snapshot: &'a Snapshot,
+    ) -> impl Iterator<Item = &'a crate::collectors::ServiceRow> {
+        let state = self.service_state_filter;
+        snapshot
+            .services
+            .iter()
+            .filter(move |service| service.matches(state))
+            .take(50)
     }
 
     pub(crate) fn selected_service_name(&self, snapshot: &Snapshot) -> Option<String> {
-        if snapshot.services.is_empty() {
-            return None;
-        }
-        let index = self
-            .service_scroll
-            .min(snapshot.services.len().saturating_sub(1));
-        snapshot
-            .services
-            .get(index)
+        self.visible_services(snapshot)
+            .nth(self.service_scroll)
             .map(|service| service.name.clone())
     }
 
@@ -555,9 +330,8 @@ impl App {
             ServiceState::All => ServiceState::Running,
         };
         self.service_scroll = 0;
+        self.selection.selected_services.clear();
         self.refresh().await;
-        self.refresh_selected_service_logs().await;
-        self.refresh_selected_service_failure_details().await;
     }
 
     pub(crate) fn service_state_filter_label(&self) -> &'static str {
@@ -683,17 +457,5 @@ impl App {
         };
         iter.filter(|line| crate::app::types::logs_matches_level(line, self.logs_level_filter))
             .collect()
-    }
-
-    fn sort_processes_slice(processes: &mut [&ProcessRow], sort: ProcessSort) {
-        match sort {
-            ProcessSort::Cpu => {
-                processes.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then_with(|| a.name.cmp(&b.name)))
-            }
-            ProcessSort::Memory => processes.sort_by_key(|p| std::cmp::Reverse(p.memory)),
-            ProcessSort::Pid => processes.sort_by_key(|p| p.pid.parse::<u32>().unwrap_or(0)),
-            ProcessSort::Name => processes.sort_by_key(|p| &p.name),
-            ProcessSort::User => processes.sort_by_key(|p| &p.user),
-        }
     }
 }

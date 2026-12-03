@@ -9,11 +9,7 @@ use ratatui::{
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) {
     let sections = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(8),
-            Constraint::Min(14),
-            Constraint::Length(6),
-        ])
+        .constraints([Constraint::Length(15), Constraint::Min(8)])
         .split(area);
 
     let tab_lines = vec![
@@ -25,11 +21,10 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
-                "  (Tab / h/l or 1..9,0,?)",
+                "  (Tab / Shift+Tab)",
                 Style::default().fg(app.theme.text_muted),
             ),
         ]),
-        Line::from(""),
         help_entry(
             &app.theme,
             "1 Overview",
@@ -41,6 +36,11 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
             &app.theme,
             "4 Processes",
             "sort/filter/tree/actions/details",
+        ),
+        help_entry(
+            &app.theme,
+            "C Containers",
+            "stats, logs, start/stop/restart",
         ),
         help_entry(&app.theme, "5 Network", "ifaces/connections/tools/filter"),
         help_entry(&app.theme, "6 Disk", "I/O, inode+alerts, async explorer"),
@@ -75,8 +75,6 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
         .split(sections[1]);
 
     let deep_lines = vec![
-        section_title(&app.theme, "Tab Deep Sections"),
-        Line::from(""),
         key_line(
             &app.theme,
             "Overview",
@@ -92,6 +90,11 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
             &app.theme,
             "Processes",
             "/ filter • s sort • p view • k/K kill • r renice • a pin",
+        ),
+        key_line(
+            &app.theme,
+            "Containers",
+            "Enter logs • u/i/o start/stop/restart",
         ),
         key_line(
             &app.theme,
@@ -111,7 +114,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
         key_line(
             &app.theme,
             "Services",
-            "s state filter • u/i/o restart flow • e/d enable/disable • w/W mask",
+            "s state filter • u/i/o start/stop/restart • e/d enable/disable • w/W mask",
         ),
         key_line(
             &app.theme,
@@ -134,11 +137,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
     let config_lines = vec![
         section_title(&app.theme, "Config / Behavior"),
         Line::from(""),
-        key_line(
-            &app.theme,
-            "Refresh",
-            "Configurable; default 1s snapshot cycle",
-        ),
+        key_line(&app.theme, "Refresh", "Dashboard refresh defaults to 1s"),
         key_line(&app.theme, "History", "60 samples for trends/sparklines"),
         key_line(&app.theme, "Process rows", "top 200 processes"),
         key_line(&app.theme, "Service backend", "Linux + systemd required"),
@@ -165,7 +164,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
         Line::from(""),
         section_title(&app.theme, "Global Keys"),
         key_line(&app.theme, "Tab / h / l", "cycle / previous / next tab"),
-        key_line(&app.theme, "j / k", "scroll down / up (vim-style)"),
+        key_line(&app.theme, "↑ / ↓", "scroll through rows"),
         key_line(&app.theme, "gg / G", "top / bottom"),
         key_line(&app.theme, "R / q", "force refresh / quit"),
     ];
@@ -174,31 +173,6 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, _snapshot: &Snapshot) 
             .block(widgets::block(&app.theme, "Config Reference"))
             .wrap(Wrap { trim: false }),
         body[1],
-    );
-
-    let footer_lines = vec![
-        Line::from(vec![
-            Span::styled(
-                "Tip: ",
-                Style::default()
-                    .fg(app.theme.brand)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("each tab supports "),
-            Span::styled("j/k gg/G", Style::default().fg(app.theme.status_info)),
-            Span::raw(" navigation."),
-        ]),
-        Line::from(vec![
-            Span::raw("Open "),
-            Span::styled("footer hints", Style::default().fg(app.theme.status_info)),
-            Span::raw(" in each tab for context-specific actions."),
-        ]),
-    ];
-    frame.render_widget(
-        Paragraph::new(footer_lines)
-            .block(widgets::block(&app.theme, "Quick Notes"))
-            .wrap(Wrap { trim: false }),
-        sections[2],
     );
 }
 

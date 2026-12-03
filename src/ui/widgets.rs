@@ -10,12 +10,6 @@ use std::collections::VecDeque;
 // Animation helpers
 // ---------------------------------------------------------------------------
 
-/// Get pulsing opacity (0.3 to 1.0) based on animation frame
-pub fn pulse_opacity(frame: u32) -> f32 {
-    let cycle = (frame % 60) as f32 / 60.0;
-    0.3 + 0.7 * (std::f32::consts::PI * 2.0 * cycle).sin().abs()
-}
-
 /// Get smooth pulse for breathing effect
 pub fn breathe(frame: u32) -> f32 {
     let cycle = (frame % 120) as f32 / 120.0;

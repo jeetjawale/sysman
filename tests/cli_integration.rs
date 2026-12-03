@@ -242,8 +242,8 @@ fn test_services_command_executes() {
         // On non-systemd systems, expect an error message
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(
-            stderr.contains("systemd") || stderr.contains("Linux"),
-            "services failure should mention systemd or Linux: stderr={}",
+            stderr.contains("systemctl") || stderr.contains("Linux"),
+            "services failure should identify the failing command or platform: stderr={}",
             stderr
         );
     }
@@ -265,10 +265,17 @@ fn test_services_with_state_filter() {
 #[test]
 fn test_services_with_limit() {
     let output = run_sysman(&["services", "--limit", "5"]);
-    assert!(
-        output.status.success() || !output.status.success(),
-        "services --limit should execute"
-    );
+    if output.status.success() {
+        let stdout = output_to_string(&output);
+        let rows = stdout.lines().skip(3).count();
+        assert!(rows <= 5, "expected at most 5 services, got {rows}");
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("systemctl") || stderr.contains("Linux"),
+            "{stderr}"
+        );
+    }
 }
 
 // =============================================================================
@@ -286,15 +293,8 @@ fn test_service_status_nonexistent_service() {
     );
 
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let stdout = output_to_string(&output);
-
-    // Should contain error about service not existing
     assert!(
-        stderr.contains("not found")
-            || stderr.contains("failed")
-            || stderr.contains("load failed")
-            || stdout.contains("could not be found")
-            || !output.status.success(),
+        stderr.contains("systemctl") || stderr.contains("Linux"),
         "should report service not found: stderr={}",
         stderr
     );
@@ -339,7 +339,7 @@ fn test_version_flag() {
         "version should contain program name"
     );
     assert!(
-        stdout.contains("0.1.0") || stdout.chars().any(|c| c.is_ascii_digit()),
+        stdout.split_whitespace().nth(1) == Some(env!("CARGO_PKG_VERSION")),
         "version should contain version number"
     );
 }

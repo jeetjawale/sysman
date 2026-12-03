@@ -1,3 +1,4 @@
+use crate::app::Tab;
 use crate::collectors::CommandProvider;
 use anyhow::Result;
 use async_trait::async_trait;
@@ -23,20 +24,20 @@ impl crate::collectors::Collector for ContainersCollector {
     fn metadata(&self) -> crate::collectors::CollectorMeta {
         crate::collectors::CollectorMeta {
             id: "containers",
-            name: "Containers",
-            strategy: crate::collectors::RefreshStrategy::Fixed(std::time::Duration::from_secs(5)),
-            priority: 10,
+            tab: Some(Tab::Containers),
+            interval: std::time::Duration::from_secs(5),
         }
     }
 
     async fn collect(
         &self,
+        _: Tab,
         provider: &dyn crate::collectors::CommandProvider,
         previous: Option<&crate::collectors::Snapshot>,
     ) -> Result<crate::collectors::CollectorOutput, crate::collectors::CollectorError> {
-        let rows_result = match collect_docker(provider).await {
+        let rows_result = match collect_containers(provider, "docker").await {
             Ok(rows) => Ok(rows),
-            Err(e) => match collect_podman(provider).await {
+            Err(e) => match collect_containers(provider, "podman").await {
                 Ok(rows) => Ok(rows),
                 Err(pe) => Err(format!("Docker: {}\nPodman: {}", e, pe)),
             },
@@ -76,10 +77,13 @@ impl crate::collectors::Collector for ContainersCollector {
     }
 }
 
-async fn collect_docker(provider: &dyn CommandProvider) -> Result<Vec<ContainerRow>> {
+async fn collect_containers(
+    provider: &dyn CommandProvider,
+    engine: &str,
+) -> Result<Vec<ContainerRow>> {
     let output = provider
         .run(
-            "docker",
+            engine,
             &[
                 "stats",
                 "--no-stream",
@@ -88,76 +92,10 @@ async fn collect_docker(provider: &dyn CommandProvider) -> Result<Vec<ContainerR
             ],
         )
         .await
-        .map_err(|e| anyhow::anyhow!("Docker stats command failed: {}", e))?;
+        .map_err(|e| anyhow::anyhow!("{engine} stats command failed: {}", e))?;
 
     if !output.success {
-        return Err(anyhow::anyhow!("Docker stats failed: {}", output.stderr));
-    }
-
-    let stdout = output.stdout;
-    let mut rows = Vec::new();
-
-    // Also get images from 'docker ps' because 'stats' doesn't show them clearly
-    let ps_output = provider
-        .run(
-            "docker",
-            &["ps", "--format", "{{.ID}}|{{.Image}}|{{.Status}}"],
-        )
-        .await?;
-    let mut ps_info = std::collections::HashMap::new();
-    if ps_output.success {
-        for line in ps_output.stdout.lines() {
-            let parts: Vec<&str> = line.split('|').collect();
-            if parts.len() >= 3 {
-                ps_info.insert(
-                    parts[0].to_string(),
-                    (parts[1].to_string(), parts[2].to_string()),
-                );
-            }
-        }
-    }
-
-    for line in stdout.lines() {
-        let cols: Vec<&str> = line.split('|').collect();
-        if cols.len() >= 7 {
-            let id = cols[0].to_string();
-            let (image, status) = ps_info
-                .get(&id)
-                .cloned()
-                .unwrap_or(("-".into(), "-".into()));
-            rows.push(ContainerRow {
-                id,
-                name: cols[1].into(),
-                image,
-                status,
-                cpu: cols[2].into(),
-                memory: cols[3].into(),
-                net_io: cols[4].into(),
-                block_io: cols[5].into(),
-                pids: cols[6].parse().unwrap_or(0),
-            });
-        }
-    }
-
-    Ok(rows)
-}
-
-async fn collect_podman(provider: &dyn CommandProvider) -> Result<Vec<ContainerRow>> {
-    let output = provider
-        .run(
-            "podman",
-            &[
-                "stats",
-                "--no-stream",
-                "--format",
-                "{{.ID}}|{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}|{{.NetIO}}|{{.BlockIO}}|{{.PIDs}}",
-            ],
-        )
-        .await
-        .map_err(|e| anyhow::anyhow!("Podman stats command failed: {}", e))?;
-
-    if !output.success {
-        return Err(anyhow::anyhow!("Podman stats failed: {}", output.stderr));
+        return Err(anyhow::anyhow!("{engine} stats failed: {}", output.stderr));
     }
 
     let stdout = output.stdout;
@@ -165,7 +103,7 @@ async fn collect_podman(provider: &dyn CommandProvider) -> Result<Vec<ContainerR
 
     let ps_output = provider
         .run(
-            "podman",
+            engine,
             &["ps", "--format", "{{.ID}}|{{.Image}}|{{.Status}}"],
         )
         .await?;

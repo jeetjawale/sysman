@@ -1,3 +1,4 @@
+use crate::app::Tab;
 use crate::collectors::Snapshot;
 use crate::collectors::provider::CommandProvider;
 use anyhow::Result;
@@ -6,18 +7,10 @@ use std::any::Any;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RefreshStrategy {
-    Fixed(Duration),
-    #[allow(dead_code)]
-    OnDemand,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CollectorMeta {
     pub id: &'static str,
-    pub name: &'static str,
-    pub strategy: RefreshStrategy,
-    pub priority: u8,
+    pub tab: Option<Tab>,
+    pub interval: Duration,
 }
 
 pub struct CollectorOutput {
@@ -47,43 +40,16 @@ pub trait Collector: Send + Sync {
     /// Returns the static metadata for this collector.
     fn metadata(&self) -> CollectorMeta;
 
-    /// Optional initialization logic called when the collector is first registered.
-    #[allow(dead_code)]
-    #[allow(unused_variables)]
-    async fn initialize(&mut self) -> Result<(), CollectorError> {
-        Ok(())
-    }
-
-    /// Optional cleanup logic called before the collector is dropped.
-    #[allow(dead_code)]
-    async fn teardown(&mut self) {}
-
-    /// Main collection logic. Invoked based on the defined `RefreshStrategy`.
     async fn collect(
         &self,
+        active_tab: Tab,
         provider: &dyn CommandProvider,
         previous: Option<&Snapshot>,
     ) -> Result<CollectorOutput, CollectorError>;
 
-    /// Provides a hint to the UI on how to best render this collector's data.
-    #[allow(dead_code)]
-    fn view_hint(&self) -> Option<ViewHint> {
-        None
+    fn is_visible(&self, active_tab: Tab) -> bool {
+        active_tab == Tab::Overview || self.metadata().tab.is_none_or(|tab| tab == active_tab)
     }
-
-    /// Returns true if the collector should be in high-frequency polling mode based on the current tab.
-    fn is_visible(&self, active_tab: &str) -> bool {
-        // Default: visible if we are on the Overview tab or if the tab matches the collector's ID.
-        active_tab == "Overview" || active_tab.to_lowercase() == self.metadata().id.to_lowercase()
-    }
-}
-
-#[allow(dead_code)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ViewHint {
-    Gauge,
-    Table,
-    Sparkline,
 }
 
 #[derive(Debug, Clone)]

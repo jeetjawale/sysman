@@ -1,4 +1,4 @@
-use super::CommandProvider;
+use super::provider::{CommandProvider, command_exists};
 use std::collections::{BTreeMap, HashMap};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
@@ -250,47 +250,44 @@ pub async fn kill_connection(
         return Err("connection actions are currently supported on Linux hosts only".into());
     }
 
-    if conn.proto.starts_with("tcp")
-        && !conn.remote_ip.is_empty()
-        && conn.remote_ip != "-"
-        && let Some(port) = conn.remote_port
-    {
-        let kill_output = provider
-            .run(
-                "ss",
-                &[
-                    "-K",
-                    "dst",
-                    &conn.remote_ip,
-                    "dport",
-                    "=",
-                    &port.to_string(),
-                ],
-            )
-            .await;
-        if let Ok(output) = kill_output
-            && output.success
-        {
-            return Ok(format!("Killed TCP flow to {}:{port}", conn.remote_ip));
-        }
+    let (local_ip, local_port) = split_endpoint(&conn.local);
+    let (remote_ip, remote_port) = split_endpoint(&conn.remote);
+    let (Some(local_port), Some(remote_port)) = (local_port, remote_port) else {
+        return Err("Select a TCP connection with two concrete endpoints".into());
+    };
+    if !conn.proto.starts_with("tcp") || local_ip == "-" || remote_ip == "-" {
+        return Err("Select a TCP connection with two concrete endpoints".into());
     }
 
-    let Some(pid) = conn.pid else {
-        return Err("No owning PID found for selected connection".into());
-    };
     let output = provider
-        .run("kill", &["-KILL", &pid.to_string()])
+        .run(
+            "ss",
+            &[
+                "-tK",
+                "src",
+                &local_ip,
+                "sport",
+                "=",
+                &local_port.to_string(),
+                "dst",
+                &remote_ip,
+                "dport",
+                "=",
+                &remote_port.to_string(),
+            ],
+        )
         .await
         .map_err(|error| error.to_string())?;
     if output.success {
-        Ok(format!("Killed connection owner PID {pid}"))
+        Ok(format!(
+            "Requested termination of {} → {}",
+            conn.local, conn.remote
+        ))
     } else {
-        let stderr = output.stderr.trim().to_string();
-        Err(if stderr.is_empty() {
-            format!("Failed to kill PID {pid}")
-        } else {
-            format!("Failed to kill PID {pid}: {stderr}")
-        })
+        Err(format!(
+            "Failed to terminate connection: {}",
+            output.stderr.trim()
+        ))
     }
 }
 
@@ -592,9 +589,41 @@ fn parse_counter(line: &str, marker: &str) -> Option<u64> {
         .and_then(|value| value.parse::<u64>().ok())
 }
 
-async fn command_exists(provider: &dyn CommandProvider, bin: &str) -> bool {
-    provider
-        .run("which", &[bin])
-        .await
-        .is_ok_and(|output| output.success)
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use crate::collectors::provider::{CommandOutput, MockBehavior, MockProvider};
+
+    #[tokio::test]
+    async fn termination_uses_both_endpoints_and_leaves_the_owner_running_on_failure() {
+        let conn = parse_connection_line(
+            r#"tcp ESTAB 0 0 127.0.0.1:12345 127.0.0.1:8080 users:(("client",pid=42,fd=5))"#,
+        )
+        .unwrap();
+        let command = "ss -tK src 127.0.0.1 sport = 12345 dst 127.0.0.1 dport = 8080";
+        let success = MockBehavior::Success(CommandOutput {
+            success: true,
+            ..Default::default()
+        });
+        let mut provider = MockProvider {
+            responses: [
+                (command.into(), success.clone()),
+                ("kill -KILL 42".into(), success),
+            ]
+            .into(),
+        };
+        assert!(kill_connection(&provider, &conn).await.is_ok());
+        provider.responses.insert(
+            command.into(),
+            MockBehavior::ExitFailure {
+                stderr: "permission denied".into(),
+            },
+        );
+        assert!(
+            kill_connection(&provider, &conn)
+                .await
+                .unwrap_err()
+                .contains("permission denied")
+        );
+    }
 }

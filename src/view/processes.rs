@@ -84,76 +84,33 @@ impl ProcessesViewModel {
         self.flat_depths.clear();
 
         match view_mode {
-            ProcessViewMode::Flat => {
-                Self::sort_processes_owned(&mut filtered, sort);
-                for p in filtered {
-                    self.flat_rows.push(p);
-                    self.flat_depths.push(0);
-                }
-            }
-            ProcessViewMode::User => {
-                let mut user_cpu = HashMap::new();
-                for p in &filtered {
-                    *user_cpu.entry(p.user.clone()).or_insert(0.0) += p.cpu;
-                }
-                filtered.sort_by(|a, b| {
-                    let a_total = user_cpu.get(&a.user).unwrap_or(&0.0);
-                    let b_total = user_cpu.get(&b.user).unwrap_or(&0.0);
-                    b_total
-                        .total_cmp(a_total)
-                        .then_with(|| a.user.cmp(&b.user))
-                        .then_with(|| b.cpu.total_cmp(&a.cpu))
-                        .then_with(|| a.name.cmp(&b.name))
-                });
-                for p in filtered {
-                    self.flat_rows.push(p);
-                    self.flat_depths.push(0);
-                }
-            }
-            ProcessViewMode::Service => {
-                let mut service_cpu = HashMap::new();
-                for p in &filtered {
-                    *service_cpu.entry(p.service_group.clone()).or_insert(0.0) += p.cpu;
-                }
-                filtered.sort_by(|a, b| {
-                    let a_total = service_cpu.get(&a.service_group).unwrap_or(&0.0);
-                    let b_total = service_cpu.get(&b.service_group).unwrap_or(&0.0);
-                    b_total
-                        .total_cmp(a_total)
-                        .then_with(|| a.service_group.cmp(&b.service_group))
-                        .then_with(|| b.cpu.total_cmp(&a.cpu))
-                        .then_with(|| a.name.cmp(&b.name))
-                });
-                for p in filtered {
-                    self.flat_rows.push(p);
-                    self.flat_depths.push(0);
-                }
-            }
-            ProcessViewMode::Container => {
-                let mut container_cpu = HashMap::new();
-                for p in &filtered {
-                    *container_cpu
-                        .entry(p.container_group.clone())
-                        .or_insert(0.0) += p.cpu;
-                }
-                filtered.sort_by(|a, b| {
-                    let a_total = container_cpu.get(&a.container_group).unwrap_or(&0.0);
-                    let b_total = container_cpu.get(&b.container_group).unwrap_or(&0.0);
-                    b_total
-                        .total_cmp(a_total)
-                        .then_with(|| a.container_group.cmp(&b.container_group))
-                        .then_with(|| b.cpu.total_cmp(&a.cpu))
-                        .then_with(|| a.name.cmp(&b.name))
-                });
-                for p in filtered {
-                    self.flat_rows.push(p);
-                    self.flat_depths.push(0);
-                }
-            }
             ProcessViewMode::Tree => {
                 self.rebuild_tree(filtered, sort, tree_depth);
+                return;
+            }
+            ProcessViewMode::Flat => Self::sort_processes_owned(&mut filtered, sort),
+            ProcessViewMode::User => Self::sort_by_group(&mut filtered, |p| &p.user),
+            ProcessViewMode::Service => Self::sort_by_group(&mut filtered, |p| &p.service_group),
+            ProcessViewMode::Container => {
+                Self::sort_by_group(&mut filtered, |p| &p.container_group)
             }
         }
+        self.flat_depths.resize(filtered.len(), 0);
+        self.flat_rows = filtered;
+    }
+
+    fn sort_by_group(rows: &mut [ProcessRow], group: fn(&ProcessRow) -> &str) {
+        let mut totals = HashMap::new();
+        for row in rows.iter() {
+            *totals.entry(group(row).to_owned()).or_insert(0.0) += row.cpu;
+        }
+        rows.sort_by(|a, b| {
+            totals[group(b)]
+                .total_cmp(&totals[group(a)])
+                .then_with(|| group(a).cmp(group(b)))
+                .then_with(|| b.cpu.total_cmp(&a.cpu))
+                .then_with(|| a.name.cmp(&b.name))
+        });
     }
 
     fn rebuild_tree(
@@ -214,12 +171,12 @@ impl ProcessesViewModel {
         if depth <= max_depth {
             self.flat_rows.push(process.clone());
             self.flat_depths.push(depth);
-            if let Some(kids) = children.get(&process.pid) {
-                let mut ordered = kids.clone();
-                Self::sort_processes_owned(&mut ordered, sort);
-                for child in ordered {
-                    self.visit_tree(&child, depth + 1, children, visited, sort, max_depth);
-                }
+        }
+        if let Some(kids) = children.get(&process.pid) {
+            let mut ordered = kids.clone();
+            Self::sort_processes_owned(&mut ordered, sort);
+            for child in ordered {
+                self.visit_tree(&child, depth + 1, children, visited, sort, max_depth);
             }
         }
     }
@@ -238,5 +195,54 @@ impl ProcessesViewModel {
             crate::cli::ProcessSort::Name => processes.sort_by_key(|p| p.name.clone()),
             crate::cli::ProcessSort::User => processes.sort_by_key(|p| p.user.clone()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::ProcessSort;
+
+    #[test]
+    fn collapsing_tree_hides_all_descendants_and_expanding_restores_them() {
+        let processes = (1..=4)
+            .map(|pid| ProcessRow {
+                pid: pid.to_string(),
+                parent_pid: (pid > 1).then(|| (pid - 1).to_string()),
+                name: format!("process {pid}"),
+                user: String::new(),
+                service_group: String::new(),
+                container_group: String::new(),
+                cpu: 0.0,
+                memory: 0,
+                status: String::new(),
+                suspicious: None,
+            })
+            .collect();
+        let snapshot = Snapshot {
+            processes,
+            ..Snapshot::default()
+        };
+        let mut view = ProcessesViewModel::new();
+        view.update(
+            ProcessSort::Pid,
+            "",
+            ProcessViewMode::Tree,
+            0,
+            &snapshot,
+            true,
+        );
+        assert_eq!(view.flat_rows.len(), 1);
+        assert_eq!(view.flat_rows[0].pid, "1");
+        view.update(
+            ProcessSort::Pid,
+            "",
+            ProcessViewMode::Tree,
+            3,
+            &snapshot,
+            false,
+        );
+        assert_eq!(view.flat_depths, [0, 1, 2, 3]);
+        assert_eq!(view.flat_rows[3].pid, "4");
     }
 }

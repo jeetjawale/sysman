@@ -141,10 +141,6 @@ pub struct UiState {
     pub is_loading: bool,
     pub container_view_logs: bool,
     pub animation_frame: u32,
-    pub tab_transition: Option<(Tab, u32)>,
-    pub anim_manager: crate::animation::AnimationManager,
-    pub process_chart_labels: Vec<String>,
-    pub disk_chart_labels: Vec<String>,
     pub dir_scan_rows: Vec<(String, u64)>,
     pub dir_scan_target: Option<String>,
     pub dir_scan_depth: usize,
@@ -199,21 +195,10 @@ pub struct OverlayState {
 }
 
 #[derive(Clone)]
-#[allow(dead_code)]
 pub enum ConfirmationAction {
-    KillProcess {
-        pids: Vec<String>,
-        name: String,
-        force: bool,
-    },
-    KillConnection {
-        local: String,
-        remote: String,
-    },
-    StopService {
-        services: Vec<String>,
-        name: String,
-    },
+    KillProcess { pids: Vec<String>, force: bool },
+    KillConnection(crate::collectors::ConnectionRow),
+    StopService { services: Vec<String> },
 }
 
 #[derive(Clone)]
@@ -258,30 +243,10 @@ pub(crate) fn average_gpu_metric(
 }
 
 pub(crate) fn logs_matches_level(line: &str, level: LogLevelFilter) -> bool {
-    let lower = line.to_ascii_lowercase();
-    let is_error = lower.contains("error")
-        || lower.contains(" err ")
-        || lower.contains("failed")
-        || lower.contains("panic")
-        || lower.contains("fatal")
-        || lower.contains("crit");
-    let is_warn = lower.contains("warn");
-    let is_info = lower.contains("info");
-
     match level {
         LogLevelFilter::All => true,
-        LogLevelFilter::Error => is_error,
-        LogLevelFilter::Warn => is_warn,
-        LogLevelFilter::Info => is_info,
+        LogLevelFilter::Error => collectors::logs::is_error_line(line),
+        LogLevelFilter::Warn => collectors::logs::is_warning_line(line),
+        LogLevelFilter::Info => line.to_ascii_lowercase().contains("info"),
     }
-}
-
-pub(crate) fn is_error_line(line: &str) -> bool {
-    let lower = line.to_ascii_lowercase();
-    lower.contains("error")
-        || lower.contains(" err ")
-        || lower.contains("failed")
-        || lower.contains("panic")
-        || lower.contains("fatal")
-        || lower.contains("crit")
 }

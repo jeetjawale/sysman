@@ -1,11 +1,7 @@
 use clap::{Parser, Subcommand, ValueEnum};
 
 #[derive(Debug, Parser)]
-#[command(
-    name = "sysman",
-    version,
-    about = "A system management CLI with an interactive terminal dashboard and one-shot inspection commands."
-)]
+#[command(version, about)]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Option<Command>,

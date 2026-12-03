@@ -1,4 +1,3 @@
-use crate::animation::AnimationManager;
 use crate::collectors::{RealProvider, RwLockExt, Snapshot, provider::CommandProvider};
 use crate::theme::{default_theme, parse_color};
 use crate::ui;
@@ -68,9 +67,16 @@ async fn run_app(
         }
 
         if should_redraw {
+            let selected_pid = if app.active_tab == Tab::Processes {
+                app.selected_process().map(|p| p.pid.clone())
+            } else {
+                None
+            };
+            app.update_view_model();
+            if app.active_tab == Tab::Processes
+                && selected_pid.as_deref() != app.selected_process().map(|p| p.pid.as_str())
             {
-                let snapshot = app.snapshot.read_recovered();
-                app.view_model.update(&app.ui, app.refresh_count, &snapshot);
+                app.refresh_selected_process_details().await;
             }
             #[cfg(feature = "debug-ui")]
             let draw_start = Instant::now();
@@ -101,12 +107,8 @@ async fn run_app(
         }
 
         // Tick animation frame
-        let old_anim = app.animation_frame;
         app.animation_frame = (app.animation_frame + 1) % 60;
-        app.last_tick = Instant::now();
-        if app.animation_frame != old_anim
-            && (app.active_tab == Tab::Overview || app.active_tab == Tab::Cpu)
-        {
+        if matches!(app.active_tab, Tab::Overview | Tab::Cpu) {
             should_redraw = true;
         }
 
@@ -139,7 +141,6 @@ pub struct App {
     pub service_failure_error: Option<String>,
     pub status_line: String,
     pub last_refresh: Instant,
-    pub last_tick: Instant,
     pub histories: HistoryStore,
     pub networks: Networks,
     pub sys: sysinfo::System,
@@ -209,10 +210,15 @@ impl App {
         let shutdown_token = tokio_util::sync::CancellationToken::new();
         let scheduler_shutdown_token = shutdown_token.clone();
 
+        let enabled_plugins = config.enabled_plugins.clone();
         let scheduler_snapshot = Arc::clone(&snapshot);
         tokio::spawn(async move {
             scheduler
-                .run(scheduler_snapshot, scheduler_shutdown_token)
+                .run(
+                    scheduler_snapshot,
+                    scheduler_shutdown_token,
+                    &enabled_plugins,
+                )
                 .await;
         });
 
@@ -241,10 +247,6 @@ impl App {
                 is_loading: true,
                 container_view_logs: false,
                 animation_frame: 0,
-                tab_transition: None,
-                anim_manager: AnimationManager::new(),
-                process_chart_labels: Vec::new(),
-                disk_chart_labels: Vec::new(),
                 dir_scan_rows: Vec::new(),
                 dir_scan_target: None,
                 dir_scan_depth: 2,
@@ -310,7 +312,6 @@ impl App {
             service_failure_error: None,
             status_line: "Loading system snapshot...".into(),
             last_refresh: Instant::now() - refresh_interval,
-            last_tick: Instant::now(),
             histories: HistoryStore::default(),
             networks: Networks::new_with_refreshed_list(),
             sys,
@@ -334,6 +335,16 @@ impl App {
             provider,
             shutdown_token,
         }
+    }
+
+    fn update_view_model(&mut self) {
+        let snapshot = self.snapshot.read_recovered();
+        self.view_model
+            .update(&self.ui, self.refresh_count, &snapshot);
+        self.ui.process_scroll = self
+            .ui
+            .process_scroll
+            .min(self.view_model.processes.flat_rows.len().saturating_sub(1));
     }
 
     pub fn draw(&mut self, frame: &mut Frame) {

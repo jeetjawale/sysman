@@ -1,4 +1,4 @@
-use super::CommandProvider;
+use super::provider::{CommandProvider, command_exists};
 use std::fs;
 
 pub async fn collect_failed_logins(provider: &dyn CommandProvider) -> Vec<String> {
@@ -151,13 +151,6 @@ pub async fn collect_security_modules(provider: &dyn CommandProvider) -> Vec<Str
     rows.push(apparmor);
 
     rows
-}
-
-async fn command_exists(provider: &dyn CommandProvider, binary: &str) -> bool {
-    provider
-        .run("which", &[binary])
-        .await
-        .is_ok_and(|output| output.success)
 }
 
 #[cfg(test)]

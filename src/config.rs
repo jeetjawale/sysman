@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::Write;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -67,7 +68,7 @@ impl Config {
         }
 
         let default_config = Config {
-            refresh_rate_ms: 1000,
+            refresh_rate_ms: default_refresh_rate(),
             thresholds: ThresholdConfig::default(),
             theme: ThemeConfig::default(),
             enabled_plugins: default_enabled_plugins(),
@@ -75,8 +76,10 @@ impl Config {
 
         // Try to save default if it doesn't exist
         let _ = fs::create_dir_all(path.parent().unwrap());
-        if let Ok(content) = toml::to_string_pretty(&default_config) {
-            let _ = fs::write(&path, content);
+        if let Ok(content) = toml::to_string_pretty(&default_config)
+            && let Ok(mut file) = fs::File::create_new(&path)
+        {
+            let _ = file.write_all(content.as_bytes());
         }
 
         default_config
